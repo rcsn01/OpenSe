@@ -21,6 +21,7 @@ DECLARE
   c_action_delete_2 CONSTANT UUID := 'eeee5555-0000-4000-8000-000000000023';
   c_action_delete_old CONSTANT UUID := 'eeee5555-0000-4000-8000-000000000024';
   c_action_misscoped CONSTANT UUID := 'eeee5555-0000-4000-8000-000000000025';
+  c_action_bad_scope CONSTANT UUID := 'eeee5555-0000-4000-8000-000000000026';
   c_old_deleted_at CONSTANT TIMESTAMPTZ := '2020-01-02 03:04:05+00';
   c_previous_updated_at CONSTANT TIMESTAMPTZ := '2020-02-03 04:05:06+00';
   v_project_a UUID;
@@ -109,7 +110,24 @@ BEGIN
     (c_action_delete_1, c_org_o, v_project_a, c_rule_delete, 'add_comment', '{"text":"first"}'::jsonb, 10, NULL),
     (c_action_delete_2, c_org_o, v_project_a, c_rule_delete, 'add_comment', '{"text":"second"}'::jsonb, 20, NULL),
     (c_action_delete_old, c_org_o, v_project_a, c_rule_delete, 'set_due_date', '{"mode":"relative","days":9}'::jsonb, 30, c_old_deleted_at),
-    (c_action_misscoped, c_org_o, v_project_a, c_rule_misscoped, 'add_comment', '{"text":"mis-scoped"}'::jsonb, 10, NULL);
+    (c_action_misscoped, c_org_o, v_project_b, c_rule_misscoped, 'add_comment', '{"text":"scoped to project B"}'::jsonb, 10, NULL);
+
+  -- A child whose row scope disagrees with its parent must be rejected rather
+  -- than seeded as the legacy mismatch the new trigger now prevents.
+  v_error_seen := false;
+  BEGIN
+    INSERT INTO kb.workflow_rule_actions (
+      id, organisation_id, project_id, rule_id, action_type, config, sort_order, deleted_at
+    ) VALUES (
+      c_action_bad_scope, c_org_o, v_project_a, c_rule_misscoped,
+      'add_comment', '{"text":"bad scope"}'::jsonb, 10, NULL
+    );
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    v_error_seen := true;
+  END;
+  IF NOT v_error_seen OR EXISTS (SELECT 1 FROM kb.workflow_rule_actions WHERE id = c_action_bad_scope) THEN
+    RAISE EXCEPTION 'Mis-scoped action insert must fail with SQLSTATE 22023';
+  END IF;
 
   -- The limited seat-holder can view and access the project, but cannot edit it.
   INSERT INTO public.organisation_members (org_id, user_id, role)
@@ -229,7 +247,7 @@ BEGIN
         jsonb_build_object('action_type', 'not_an_action', 'config', '{}'::jsonb)
       )
     ));
-  EXCEPTION WHEN check_violation THEN
+  EXCEPTION WHEN SQLSTATE '22023' THEN
     v_error_seen := true;
   END;
   IF NOT v_error_seen THEN RAISE EXCEPTION 'Invalid create action must fail its RPC'; END IF;
@@ -276,7 +294,7 @@ BEGIN
         jsonb_build_object('action_type', 'bad_action', 'config', '{}'::jsonb)
       )
     ));
-  EXCEPTION WHEN check_violation THEN v_error_seen := true;
+  EXCEPTION WHEN SQLSTATE '22023' THEN v_error_seen := true;
   END;
   IF NOT v_error_seen THEN RAISE EXCEPTION 'Invalid replacement action must fail update'; END IF;
   IF NOT EXISTS (
@@ -442,7 +460,7 @@ BEGIN
     v_error_seen := true;
   END;
   IF NOT v_error_seen OR NOT EXISTS (
-    SELECT 1 FROM kb.workflow_rule_actions WHERE id = c_action_misscoped AND deleted_at IS NULL
+    SELECT 1 FROM kb.workflow_rule_actions WHERE id = c_action_misscoped AND project_id = v_project_b AND deleted_at IS NULL
   ) THEN
     RAISE EXCEPTION 'Mis-scoped update must not change the child row';
   END IF;
@@ -472,21 +490,21 @@ BEGIN
   PERFORM kb.delete_workflow_rule(jsonb_build_object(
     'organisation_id', c_org_o, 'project_id', v_project_a, 'rule_id', c_rule_misscoped
   ));
-  IF NOT EXISTS (SELECT 1 FROM kb.workflow_rule_actions WHERE id = c_action_misscoped AND deleted_at IS NULL)
+  IF NOT EXISTS (SELECT 1 FROM kb.workflow_rule_actions WHERE id = c_action_misscoped AND project_id = v_project_b AND deleted_at IS NULL)
     OR (SELECT deleted_at FROM kb.workflow_rules WHERE id = c_rule_misscoped) IS NOT NULL THEN
     RAISE EXCEPTION 'Missing/mis-scoped delete must not change a parent or child';
   END IF;
 
-  -- RLS rejects cross-organisation project scope even for the organisation owner.
+  -- The rule-scope trigger rejects a cross-organisation project before any write.
   v_error_seen := false;
   BEGIN
     PERFORM kb.create_workflow_rule(jsonb_build_object(
       'organisation_id', c_org_o, 'project_id', v_project_x,
       'name', 'Cross-organisation project', 'trigger_event', 'issue_created', 'actions', '[]'::jsonb
     ));
-  EXCEPTION WHEN insufficient_privilege THEN v_error_seen := true;
+  EXCEPTION WHEN SQLSTATE '22023' THEN v_error_seen := true;
   END;
-  IF NOT v_error_seen THEN RAISE EXCEPTION 'RLS must reject a project outside the caller organisation'; END IF;
+  IF NOT v_error_seen THEN RAISE EXCEPTION 'Project scope validation must reject a project outside the caller organisation'; END IF;
 
   -- Authenticated project member without projects.edit cannot create or update.
   PERFORM set_config('request.jwt.claim.sub', c_user_l::text, true);

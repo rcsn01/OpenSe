@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test';
-import { ISSUE_ID, NEW_ISSUE_ID, NEW_PROJECT_ID, PROJECT_ID, expect, test } from '../../fixtures/openKb';
+import { ISSUE_ID, NEW_ISSUE_ID, NEW_PROJECT_ID, PROJECT_ID, TEAM_ID, USER_ID, expect, test } from '../../fixtures/openKb';
 
 const fillLastEditor = async (page: Page, text: string) => {
   const editor = page.locator('.open-kb-editor [contenteditable="true"]').last();
@@ -128,6 +128,69 @@ test.describe('Open-KB Interactions', () => {
     });
     const ruleCard = workflowRuleCard(openKbPage, 'Review comment rule');
     await expect(ruleCard.getByText('Add comment', { exact: true })).toBeVisible();
+  });
+
+  test('rejects an invalid workflow action before issuing a write RPC', async ({ openKbPage }) => {
+    await openKbPage.goto(`/projects/${PROJECT_ID}/workflow`, { waitUntil: 'domcontentloaded' });
+    await openKbPage.getByRole('button', { name: 'Add rule' }).click();
+    await openKbPage.getByLabel('Rule name').fill('Invalid assignment rule');
+    await openKbPage.getByLabel('Trigger').selectOption('issue_created');
+
+    const writes = trackWorkflowWrites(openKbPage);
+    await openKbPage.getByRole('button', { name: 'Save rule' }).click();
+
+    await expect(openKbPage.locator('[data-sonner-toast]'))
+      .toContainText('actions[0].profile_ids: Select at least one user to assign', { timeout: 1000 });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('sends all five typed workflow action configs in one create RPC', async ({ openKbPage }) => {
+    await openKbPage.goto(`/projects/${PROJECT_ID}/workflow`, { waitUntil: 'domcontentloaded' });
+    await openKbPage.getByRole('button', { name: 'Add rule' }).click();
+    await openKbPage.getByLabel('Rule name').fill('All typed action shapes');
+    await openKbPage.getByLabel('Trigger').selectOption('issue_created');
+    await openKbPage.getByLabel('Only when created in status (optional)').selectOption('');
+
+    const dialog = openKbPage.getByRole('dialog');
+    const actionTypeSelects = () => dialog.locator('select:has(option[value="assign_users"])');
+
+    await openKbPage.getByRole('button', { name: 'Open-KB E2E User', exact: true }).click();
+
+    await dialog.getByRole('button', { name: 'Action', exact: true }).click();
+    await actionTypeSelects().nth(1).selectOption('assign_team');
+    await dialog.locator(`select:has(option[value="${TEAM_ID}"])`).selectOption(TEAM_ID);
+
+    await dialog.getByRole('button', { name: 'Action', exact: true }).click();
+    await actionTypeSelects().nth(2).selectOption('set_due_date');
+    await dialog.locator('select:has(option[value="absolute"])').selectOption('absolute');
+    await dialog.locator('input[type="date"]').fill('2026-08-21');
+
+    await dialog.getByRole('button', { name: 'Action', exact: true }).click();
+    await actionTypeSelects().nth(3).selectOption('add_comment');
+    await dialog.getByPlaceholder('Workflow comment text').fill('Typed action payload');
+
+    await dialog.getByRole('button', { name: 'Action', exact: true }).click();
+    await actionTypeSelects().nth(4).selectOption('create_subtasks');
+    await dialog.getByPlaceholder('Subtask title').fill('Typed child issue');
+
+    const writes = trackWorkflowWrites(openKbPage);
+    const saveResponse = openKbPage.waitForResponse((response) =>
+      response.url().includes('/rest/v1/rpc/create_workflow_rule') && response.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Save rule' }).click();
+    await expect((await saveResponse).ok()).toBeTruthy();
+    await expect(workflowRuleCard(openKbPage, 'All typed action shapes')).toBeVisible();
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0].p_input.actions).toEqual([
+      { action_type: 'assign_users', config: { profile_ids: [USER_ID] }, sort_order: 10 },
+      { action_type: 'assign_team', config: { team_id: TEAM_ID }, sort_order: 20 },
+      { action_type: 'set_due_date', config: { mode: 'absolute', date: '2026-08-21' }, sort_order: 30 },
+      { action_type: 'add_comment', config: { text: 'Typed action payload' }, sort_order: 40 },
+      { action_type: 'create_subtasks', config: { items: [{ title: 'Typed child issue' }] }, sort_order: 50 },
+    ]);
+    expect((writes[0].p_input.actions as Array<{ action_type: string; config: Record<string, unknown> }>)
+      .every((action) => !Object.prototype.hasOwnProperty.call(action.config, 'action_type'))).toBe(true);
   });
 
   test('edits a workflow rule and clears its optional status in one RPC', async ({ openKbPage }) => {

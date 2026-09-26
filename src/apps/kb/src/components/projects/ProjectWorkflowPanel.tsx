@@ -24,21 +24,32 @@ import {
 import { useTeams } from '../../hooks/queries/useTeams'
 import type {
   IssueState,
+  WorkflowActionConfig,
   WorkflowActionType,
   WorkflowRule,
-  WorkflowRuleActionInput,
+  WorkflowRuleAction,
   WorkflowTriggerEvent,
 } from '../../types'
 import { formatProfileName } from '../../lib/profileFormatting'
 import {
+  parseWorkflowRuleInput,
   summarizeWorkflowAction,
   summarizeWorkflowTrigger,
-  validateWorkflowRuleInput,
   workflowActionLabels,
   workflowTriggerLabels,
 } from '../../lib/workflowUtils'
 
-type DraftAction = WorkflowRuleActionInput & { key: string }
+type DraftAction = {
+  [T in WorkflowActionType]: {
+    key: string
+    action_type: T
+    config: WorkflowActionConfig<T>
+  }
+}[WorkflowActionType]
+
+const assertNever = (value: never): never => {
+  throw new Error(`Unhandled workflow action type: ${String(value)}`)
+}
 
 const actionTypeOptions = Object.entries(workflowActionLabels).map(([value, label]) => ({
   value,
@@ -55,6 +66,8 @@ const nextDraftActionKey = () => `draft-action-${++draftActionKeyCounter}`
 
 const emptyAction = (type: WorkflowActionType = 'assign_users'): DraftAction => {
   switch (type) {
+    case 'assign_users':
+      return { key: nextDraftActionKey(), action_type: type, config: { profile_ids: [] } }
     case 'assign_team':
       return { key: nextDraftActionKey(), action_type: type, config: { team_id: '' } }
     case 'set_due_date':
@@ -64,17 +77,29 @@ const emptyAction = (type: WorkflowActionType = 'assign_users'): DraftAction => 
     case 'create_subtasks':
       return { key: nextDraftActionKey(), action_type: type, config: { items: [{ title: '' }] } }
     default:
-      return { key: nextDraftActionKey(), action_type: 'assign_users', config: { profile_ids: [] } }
+      return assertNever(type)
+  }
+}
+
+const toDraftAction = (action: WorkflowRuleAction): DraftAction => {
+  switch (action.action_type) {
+    case 'assign_users':
+      return { key: action.id, action_type: action.action_type, config: action.config }
+    case 'assign_team':
+      return { key: action.id, action_type: action.action_type, config: action.config }
+    case 'set_due_date':
+      return { key: action.id, action_type: action.action_type, config: action.config }
+    case 'add_comment':
+      return { key: action.id, action_type: action.action_type, config: action.config }
+    case 'create_subtasks':
+      return { key: action.id, action_type: action.action_type, config: action.config }
+    default:
+      return assertNever(action)
   }
 }
 
 const toDraftActions = (rule?: WorkflowRule | null): DraftAction[] =>
-  rule?.actions.map((action) => ({
-    key: action.id,
-    action_type: action.action_type,
-    config: action.config,
-    sort_order: action.sort_order,
-  })) ?? [emptyAction()]
+  rule?.actions.map(toDraftAction) ?? [emptyAction()]
 
 const WorkflowActionEditor = ({
   action,
@@ -98,8 +123,8 @@ const WorkflowActionEditor = ({
     label: formatProfileName(member.profile),
   }))
 
-  const selectedProfileIds = Array.isArray(action.config.profile_ids)
-    ? (action.config.profile_ids as string[])
+  const selectedProfileIds = action.action_type === 'assign_users'
+    ? action.config.profile_ids
     : []
 
   return (
@@ -216,12 +241,12 @@ const WorkflowActionEditor = ({
 
       {action.action_type === 'create_subtasks' ? (
         <div className="space-y-2">
-          {(Array.isArray(action.config.items) ? action.config.items as Array<{ title?: string; state_id?: string; priority?: string }> : [{ title: '' }]).map((item, index) => (
+          {action.config.items.map((item, index) => (
             <div key={`${action.key}-${index}`} className="grid gap-2 md:grid-cols-[minmax(0,1fr)_9rem_auto]">
               <Input
                 value={item.title ?? ''}
                 onChange={(event) => {
-                  const items = [...(Array.isArray(action.config.items) ? action.config.items as Array<Record<string, unknown>> : [])]
+                  const items = [...action.config.items]
                   items[index] = { ...items[index], title: event.target.value }
                   onChange({ ...action, config: { items } })
                 }}
@@ -232,7 +257,7 @@ const WorkflowActionEditor = ({
                 className="border border-[var(--color-border)] bg-[var(--color-background)]"
                 value={String(item.state_id ?? '')}
                 onChange={(event) => {
-                  const items = [...(Array.isArray(action.config.items) ? action.config.items as Array<Record<string, unknown>> : [])]
+                  const items = [...action.config.items]
                   items[index] = { ...items[index], state_id: event.target.value || null }
                   onChange({ ...action, config: { items } })
                 }}
@@ -250,7 +275,7 @@ const WorkflowActionEditor = ({
                 disabled={!canEdit}
                 aria-label="Remove subtask"
                 onClick={() => {
-                  const items = [...(Array.isArray(action.config.items) ? action.config.items as Array<Record<string, unknown>> : [])]
+                  const items = [...action.config.items]
                   items.splice(index, 1)
                   onChange({ ...action, config: { items: items.length > 0 ? items : [{ title: '' }] } })
                 }}
@@ -265,7 +290,7 @@ const WorkflowActionEditor = ({
             size="sm"
             disabled={!canEdit}
             onClick={() => {
-              const items = [...(Array.isArray(action.config.items) ? action.config.items as Array<Record<string, unknown>> : [])]
+              const items = [...action.config.items]
               items.push({ title: '' })
               onChange({ ...action, config: { items } })
             }}
@@ -333,21 +358,15 @@ export const ProjectWorkflowPanel = ({
   }
 
   const handleSave = async () => {
-    const payloadActions: WorkflowRuleActionInput[] = actions.map((action, index) => ({
-      action_type: action.action_type,
-      config: action.config,
-      sort_order: (index + 1) * 10,
-    }))
-
-    const validationError = validateWorkflowRuleInput({
+    const parsedRule = parseWorkflowRuleInput({
       name,
       trigger_event: triggerEvent,
-      state_id: triggerEvent === 'state_entered' ? stateId || null : stateId || null,
-      actions: payloadActions,
+      state_id: stateId || null,
+      actions,
     })
 
-    if (validationError) {
-      toast.error(validationError)
+    if (!parsedRule.ok) {
+      toast.error(`${parsedRule.error.field}: ${parsedRule.error.message}`)
       return
     }
 
@@ -357,20 +376,20 @@ export const ProjectWorkflowPanel = ({
           id: editingRule.id,
           organisation_id: organisationId,
           project_id: projectId,
-          name,
-          trigger_event: triggerEvent,
-          state_id: triggerEvent === 'state_entered' ? stateId : stateId || null,
-          actions: payloadActions,
+          name: parsedRule.value.name,
+          trigger_event: parsedRule.value.trigger_event,
+          state_id: parsedRule.value.state_id,
+          actions: parsedRule.value.actions,
         })
         toast.success('Workflow rule updated')
       } else {
         await createRule.mutateAsync({
           organisation_id: organisationId,
           project_id: projectId,
-          name,
-          trigger_event: triggerEvent,
-          state_id: triggerEvent === 'state_entered' ? stateId : stateId || null,
-          actions: payloadActions,
+          name: parsedRule.value.name,
+          trigger_event: parsedRule.value.trigger_event,
+          state_id: parsedRule.value.state_id,
+          actions: parsedRule.value.actions,
         })
         toast.success('Workflow rule created')
       }
@@ -503,7 +522,7 @@ export const ProjectWorkflowPanel = ({
         setEditorOpen(open)
         if (!open) resetEditor()
       }}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingRule ? 'Edit workflow rule' : 'Create workflow rule'}</DialogTitle>
           </DialogHeader>

@@ -177,25 +177,36 @@ export type WorkflowSubtaskConfigItem = {
   priority?: IssuePriority | null
 }
 
-export type WorkflowActionConfig =
-  | { action_type: 'assign_users'; profile_ids: string[] }
-  | { action_type: 'assign_team'; team_id: string }
-  | { action_type: 'set_due_date' } & WorkflowDueDateConfig
-  | { action_type: 'add_comment'; text: string }
-  | { action_type: 'create_subtasks'; items: WorkflowSubtaskConfigItem[] }
+export type WorkflowActionConfigByType = {
+  assign_users: { profile_ids: string[] }
+  assign_team: { team_id: string }
+  set_due_date: WorkflowDueDateConfig
+  add_comment: { text: string }
+  create_subtasks: { items: WorkflowSubtaskConfigItem[] }
+}
 
-export type WorkflowRuleAction = {
+export type WorkflowActionConfig<T extends WorkflowActionType = WorkflowActionType> =
+  WorkflowActionConfigByType[T]
+
+type WorkflowRuleActionBase = {
   id: string
   organisation_id: string
   project_id: string
   rule_id: string
-  action_type: WorkflowActionType
-  config: Record<string, unknown>
   sort_order: number
   created_at: string
   updated_at: string | null
   deleted_at: string | null
 }
+
+export type WorkflowRuleActionFor<T extends WorkflowActionType> = WorkflowRuleActionBase & {
+  action_type: T
+  config: WorkflowActionConfig<T>
+}
+
+export type WorkflowRuleAction = {
+  [T in WorkflowActionType]: WorkflowRuleActionFor<T>
+}[WorkflowActionType]
 
 export type WorkflowRule = {
   id: string
@@ -213,11 +224,15 @@ export type WorkflowRule = {
   actions: WorkflowRuleAction[]
 }
 
-export type WorkflowRuleActionInput = {
-  action_type: WorkflowActionType
-  config: Record<string, unknown>
+export type WorkflowRuleActionInputFor<T extends WorkflowActionType> = {
+  action_type: T
+  config: WorkflowActionConfig<T>
   sort_order?: number
 }
+
+export type WorkflowRuleActionInput = {
+  [T in WorkflowActionType]: WorkflowRuleActionInputFor<T>
+}[WorkflowActionType]
 
 export type WorkflowRuleInput = {
   organisation_id: string

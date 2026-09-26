@@ -7,6 +7,7 @@ const PROJECT_ID = '11110000-0000-4000-8000-00000000e2e1';
 const ISSUE_ID = '11110000-0000-4000-8000-00000000e2e2';
 const STATE_ID = '11110000-0000-4000-8000-00000000e2e4';
 const USER_ID = '11110000-0000-4000-8000-00000000e2e5';
+const TEAM_ID = '11110000-0000-4000-8000-00000000e2e6';
 const NEW_PROJECT_ID = '11110000-0000-4000-8000-00000000e261';
 const NEW_ISSUE_ID = '11110000-0000-4000-8000-00000000e262';
 const SEEDED_WORKFLOW_RULE_ID = '11110000-0000-4000-8000-00000000e2f1';
@@ -163,6 +164,20 @@ const seededWorkflowRule = {
   deleted_at: null,
 };
 
+const team = {
+  id: TEAM_ID,
+  organisation_id: ORG_ID,
+  name: 'Open-KB E2E Team',
+  slug: 'open-kb-e2e-team',
+  status: 'active',
+  metadata: {},
+  created_by: USER_ID,
+  updated_by: null,
+  created_at: now,
+  updated_at: now,
+  deleted_at: null,
+};
+
 const seededWorkflowAction = {
   id: SEEDED_WORKFLOW_ACTION_ID,
   organisation_id: ORG_ID,
@@ -287,6 +302,7 @@ const rowsForTable = (
           org_id: ORG_ID,
           user_id: USER_ID,
           role: 'owner',
+          profiles: profile,
           organisations: { id: ORG_ID, name: 'Open-KB E2E Org' },
           organisation_member_app_seats: [{ app_code: 'open-kb' }],
         },
@@ -393,7 +409,7 @@ export const installOpenKbMockSupabase = async (page: Page) => {
     github_repositories: [],
     github_repository_syncs: [],
     slack_project_syncs: [],
-    teams: [],
+    teams: [clone(team)],
   };
   const nextIdFor = (table: string) =>
     table === 'projects'
@@ -684,4 +700,4 @@ export const test = base.extend<OpenKbFixtures>({
   },
 });
 
-export { expect, PROJECT_ID, ISSUE_ID, NEW_PROJECT_ID, NEW_ISSUE_ID };
+export { expect, PROJECT_ID, ISSUE_ID, USER_ID, TEAM_ID, NEW_PROJECT_ID, NEW_ISSUE_ID };

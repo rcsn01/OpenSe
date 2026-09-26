@@ -1,3 +1,4 @@
+import { parseWorkflowAction } from '../lib/workflowUtils'
 import { db } from '../supabaseClient'
 import type {
   IssueState,
@@ -44,6 +45,43 @@ type WorkflowRuleRow = Omit<WorkflowRule, 'state' | 'actions'> & {
   state?: IssueState | IssueState[] | null
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const parseWorkflowRuleActionRow = (value: unknown): WorkflowRuleAction => {
+  if (!isRecord(value)) throw new Error('Invalid workflow action response: expected an object')
+
+  const parsed = parseWorkflowAction(value.action_type, value.config)
+  const actionId = typeof value.id === 'string' ? value.id : 'unknown'
+  if (!parsed.ok) {
+    throw new Error(`Invalid workflow action ${actionId}: ${parsed.error.field} (${parsed.error.message})`)
+  }
+
+  if (typeof value.id !== 'string'
+    || typeof value.organisation_id !== 'string'
+    || typeof value.project_id !== 'string'
+    || typeof value.rule_id !== 'string'
+    || typeof value.sort_order !== 'number'
+    || !Number.isInteger(value.sort_order)
+    || typeof value.created_at !== 'string'
+    || (value.updated_at !== null && typeof value.updated_at !== 'string')
+    || (value.deleted_at !== null && typeof value.deleted_at !== 'string')) {
+    throw new Error(`Invalid workflow action ${actionId}: malformed row fields`)
+  }
+
+  return {
+    id: value.id,
+    organisation_id: value.organisation_id,
+    project_id: value.project_id,
+    rule_id: value.rule_id,
+    sort_order: value.sort_order,
+    created_at: value.created_at,
+    updated_at: value.updated_at,
+    deleted_at: value.deleted_at,
+    ...parsed.value,
+  }
+}
+
 const normalizeWorkflowRule = (row: WorkflowRuleRow, actions: WorkflowRuleAction[]): WorkflowRule => ({
   ...row,
   state: normalizeSingle(row.state),
@@ -81,8 +119,13 @@ export const fetchProjectWorkflowRules = async (
 
   if (actionsError) throw actionsError
 
+  if (actions !== null && actions !== undefined && !Array.isArray(actions)) {
+    throw new Error('Invalid workflow actions response: expected an array')
+  }
+
+  const parsedActions = ((actions ?? []) as unknown[]).map(parseWorkflowRuleActionRow)
   const actionsByRuleId = new Map<string, WorkflowRuleAction[]>()
-  ;((actions ?? []) as WorkflowRuleAction[]).forEach((action) => {
+  parsedActions.forEach((action) => {
     const existing = actionsByRuleId.get(action.rule_id) ?? []
     existing.push(action)
     actionsByRuleId.set(action.rule_id, existing)
