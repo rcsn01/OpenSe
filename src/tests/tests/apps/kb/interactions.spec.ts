@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { ISSUE_ID, NEW_ISSUE_ID, NEW_PROJECT_ID, PROJECT_ID, expect, test } from '../../fixtures/openKb';
 
 const fillLastEditor = async (page: Page, text: string) => {
@@ -6,6 +6,25 @@ const fillLastEditor = async (page: Page, text: string) => {
   await editor.click();
   await page.keyboard.type(text);
 };
+
+type WorkflowWrite = {
+  name: string;
+  p_input: Record<string, unknown>;
+};
+
+const trackWorkflowWrites = (page: Page) => {
+  const writes: WorkflowWrite[] = [];
+  page.on('request', (request: Request) => {
+    const match = request.url().match(/\/rest\/v1\/rpc\/(create|update|delete)_workflow_rule$/);
+    if (request.method() !== 'POST' || !match) return;
+
+    writes.push({ name: `${match[1]}_workflow_rule`, p_input: request.postDataJSON().p_input });
+  });
+  return writes;
+};
+
+const workflowRuleCard = (page: Page, name: string) =>
+  page.locator('.space-y-3.px-4.py-4').filter({ has: page.getByText(name, { exact: true }) });
 
 test.describe('Open-KB Interactions', () => {
   test('creates an organisation-scoped project and opens the new project detail page', async ({ openKbPage }) => {
@@ -81,20 +100,113 @@ test.describe('Open-KB Interactions', () => {
     await openKbPage.goto(`/projects/${PROJECT_ID}/workflow`, { waitUntil: 'domcontentloaded' });
 
     await openKbPage.getByRole('button', { name: 'Add rule' }).click();
-    await openKbPage.getByLabel('Rule name').fill('Review comment rule');
+    await openKbPage.getByLabel('Rule name').fill('  Review comment rule  ');
     await openKbPage.getByLabel('Trigger').selectOption('state_entered');
-    await openKbPage.getByLabel('Status', { exact: true }).selectOption({ index: 0 });
-    await openKbPage.locator('select').nth(2).selectOption('add_comment');
+    const editorSelects = openKbPage.getByRole('dialog').locator('select');
+    await editorSelects.nth(1).selectOption({ index: 0 });
+    await editorSelects.nth(2).selectOption('add_comment');
     await openKbPage.getByPlaceholder('Workflow comment text').fill('Ready for review');
 
+    const writes = trackWorkflowWrites(openKbPage);
     const saveResponse = openKbPage.waitForResponse((response) =>
-      response.url().includes('/rest/v1/workflow_rules') && response.request().method() === 'POST',
+      response.url().includes('/rest/v1/rpc/create_workflow_rule') && response.request().method() === 'POST',
     );
     await openKbPage.getByRole('button', { name: 'Save rule' }).click();
-    await expect((await saveResponse).ok()).toBeTruthy();
+    const response = await saveResponse;
+    await expect(response.ok()).toBeTruthy();
+    await expect(openKbPage.getByText('Review comment rule', { exact: true })).toBeVisible();
 
-    await expect(openKbPage.getByText('Review comment rule')).toBeVisible();
-    await expect(openKbPage.getByText('Add comment')).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      name: 'create_workflow_rule',
+      p_input: {
+        name: 'Review comment rule',
+        enabled: true,
+        sort_order: 0,
+        actions: [{ action_type: 'add_comment', config: { text: 'Ready for review' }, sort_order: 10 }],
+      },
+    });
+    const ruleCard = workflowRuleCard(openKbPage, 'Review comment rule');
+    await expect(ruleCard.getByText('Add comment', { exact: true })).toBeVisible();
+  });
+
+  test('edits a workflow rule and clears its optional status in one RPC', async ({ openKbPage }) => {
+    await openKbPage.goto(`/projects/${PROJECT_ID}/workflow`, { waitUntil: 'domcontentloaded' });
+
+    const ruleCard = workflowRuleCard(openKbPage, 'Seeded workflow rule');
+    await ruleCard.getByRole('button', { name: 'Edit rule' }).click();
+    await openKbPage.getByLabel('Rule name').fill('  Edited seeded workflow  ');
+    await openKbPage.getByLabel('Only when created in status (optional)').selectOption('');
+    await openKbPage.getByPlaceholder('Workflow comment text').fill('Updated workflow comment');
+
+    const writes = trackWorkflowWrites(openKbPage);
+    const saveResponse = openKbPage.waitForResponse((response) =>
+      response.url().includes('/rest/v1/rpc/update_workflow_rule') && response.request().method() === 'POST',
+    );
+    await openKbPage.getByRole('button', { name: 'Save rule' }).click();
+    const response = await saveResponse;
+    await expect(response.ok()).toBeTruthy();
+    await expect(openKbPage.getByText('Edited seeded workflow', { exact: true })).toBeVisible();
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0].name).toBe('update_workflow_rule');
+    expect(writes[0].p_input).toMatchObject({
+      id: '11110000-0000-4000-8000-00000000e2f1',
+      organisation_id: '11110000-0000-4000-8000-00000000e2e0',
+      project_id: PROJECT_ID,
+      name: 'Edited seeded workflow',
+      state_id: null,
+      actions: [{ action_type: 'add_comment', config: { text: 'Updated workflow comment' }, sort_order: 10 }],
+    });
+    expect(Object.prototype.hasOwnProperty.call(writes[0].p_input, 'state_id')).toBe(true);
+  });
+
+  test('toggles a workflow rule without replacing its actions', async ({ openKbPage }) => {
+    await openKbPage.goto(`/projects/${PROJECT_ID}/workflow`, { waitUntil: 'domcontentloaded' });
+
+    const ruleCard = workflowRuleCard(openKbPage, 'Seeded workflow rule');
+    const writes = trackWorkflowWrites(openKbPage);
+    const updateResponse = openKbPage.waitForResponse((response) =>
+      response.url().includes('/rest/v1/rpc/update_workflow_rule') && response.request().method() === 'POST',
+    );
+    await ruleCard.getByRole('button', { name: 'Disable rule' }).click();
+    await expect((await updateResponse).ok()).toBeTruthy();
+    await expect(ruleCard.getByText('Disabled', { exact: true })).toBeVisible();
+    await expect(ruleCard.getByText('Add comment', { exact: true })).toBeVisible();
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0].name).toBe('update_workflow_rule');
+    expect(writes[0].p_input).toMatchObject({
+      id: '11110000-0000-4000-8000-00000000e2f1',
+      organisation_id: '11110000-0000-4000-8000-00000000e2e0',
+      project_id: PROJECT_ID,
+      enabled: false,
+    });
+    expect(Object.prototype.hasOwnProperty.call(writes[0].p_input, 'state_id')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(writes[0].p_input, 'actions')).toBe(false);
+  });
+
+  test('deletes a workflow rule with its scoped identifiers in one RPC', async ({ openKbPage }) => {
+    await openKbPage.goto(`/projects/${PROJECT_ID}/workflow`, { waitUntil: 'domcontentloaded' });
+
+    const ruleCard = workflowRuleCard(openKbPage, 'Seeded workflow rule');
+    const writes = trackWorkflowWrites(openKbPage);
+    const deleteResponse = openKbPage.waitForResponse((response) =>
+      response.url().includes('/rest/v1/rpc/delete_workflow_rule') && response.request().method() === 'POST',
+    );
+    await ruleCard.getByRole('button', { name: 'Delete rule' }).click();
+    await expect((await deleteResponse).ok()).toBeTruthy();
+    await expect(openKbPage.getByText('Seeded workflow rule', { exact: true })).toHaveCount(0);
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toEqual({
+      name: 'delete_workflow_rule',
+      p_input: {
+        organisation_id: '11110000-0000-4000-8000-00000000e2e0',
+        project_id: PROJECT_ID,
+        rule_id: '11110000-0000-4000-8000-00000000e2f1',
+      },
+    });
   });
 
   test('adds, removes, and protects configurable project tabs', async ({ openKbPage }) => {

@@ -91,46 +91,9 @@ export const fetchProjectWorkflowRules = async (
   return ruleRows.map((rule) => normalizeWorkflowRule(rule, actionsByRuleId.get(rule.id) ?? []))
 }
 
-const replaceWorkflowRuleActions = async ({
-  organisationId,
-  projectId,
-  ruleId,
-  actions,
-}: {
-  organisationId: string
-  projectId: string
-  ruleId: string
-  actions: WorkflowRuleInput['actions']
-}) => {
-  const now = new Date().toISOString()
-  const { error: softDeleteError } = await db
-    .from('workflow_rule_actions')
-    .update({ deleted_at: now })
-    .eq('organisation_id', organisationId)
-    .eq('project_id', projectId)
-    .eq('rule_id', ruleId)
-    .is('deleted_at', null)
-
-  if (softDeleteError) throw softDeleteError
-  if (actions.length === 0) return
-
-  const payload = actions.map((action, index) => ({
-    organisation_id: organisationId,
-    project_id: projectId,
-    rule_id: ruleId,
-    action_type: action.action_type,
-    config: action.config,
-    sort_order: action.sort_order ?? (index + 1) * 10,
-  }))
-
-  const { error: insertError } = await db.from('workflow_rule_actions').insert(payload)
-  if (insertError) throw insertError
-}
-
-export const createWorkflowRule = async (input: WorkflowRuleInput): Promise<WorkflowRule> => {
-  const { data, error } = await db
-    .from('workflow_rules')
-    .insert({
+export const createWorkflowRule = async (input: WorkflowRuleInput): Promise<void> => {
+  const { error } = await db.rpc('create_workflow_rule', {
+    p_input: {
       organisation_id: input.organisation_id,
       project_id: input.project_id,
       name: input.name.trim(),
@@ -138,22 +101,11 @@ export const createWorkflowRule = async (input: WorkflowRuleInput): Promise<Work
       state_id: input.state_id ?? null,
       enabled: input.enabled ?? true,
       sort_order: input.sort_order ?? 0,
-    })
-    .select(workflowRuleSelect)
-    .single()
-
-  if (error) throw error
-
-  const rule = data as unknown as WorkflowRuleRow
-  await replaceWorkflowRuleActions({
-    organisationId: input.organisation_id,
-    projectId: input.project_id,
-    ruleId: rule.id,
-    actions: input.actions,
+      actions: input.actions,
+    },
   })
 
-  const created = await fetchProjectWorkflowRules(input.organisation_id, input.project_id)
-  return created.find((item) => item.id === rule.id) ?? normalizeWorkflowRule(rule, [])
+  if (error) throw error
 }
 
 export const updateWorkflowRule = async ({
@@ -162,35 +114,20 @@ export const updateWorkflowRule = async ({
   project_id,
   actions,
   ...input
-}: WorkflowRuleUpdateInput): Promise<WorkflowRule> => {
-  const payload = {
+}: WorkflowRuleUpdateInput): Promise<void> => {
+  const p_input: Record<string, unknown> = {
+    id,
+    organisation_id,
+    project_id,
     ...input,
-    name: input.name?.trim(),
-    state_id: input.state_id === undefined ? undefined : input.state_id || null,
   }
 
-  const { error } = await db
-    .from('workflow_rules')
-    .update(payload)
-    .eq('organisation_id', organisation_id)
-    .eq('project_id', project_id)
-    .eq('id', id)
+  if (input.name !== undefined) p_input.name = input.name.trim()
+  if (input.state_id !== undefined) p_input.state_id = input.state_id || null
+  if (actions !== undefined) p_input.actions = actions
 
+  const { error } = await db.rpc('update_workflow_rule', { p_input })
   if (error) throw error
-
-  if (actions) {
-    await replaceWorkflowRuleActions({
-      organisationId: organisation_id,
-      projectId: project_id,
-      ruleId: id,
-      actions,
-    })
-  }
-
-  const rules = await fetchProjectWorkflowRules(organisation_id, project_id)
-  const updated = rules.find((rule) => rule.id === id)
-  if (!updated) throw new Error('Workflow rule not found after update')
-  return updated
 }
 
 export const deleteWorkflowRule = async ({
@@ -201,24 +138,14 @@ export const deleteWorkflowRule = async ({
   organisationId: string
   projectId: string
   ruleId: string
-}) => {
-  const now = new Date().toISOString()
-  const { error: actionsError } = await db
-    .from('workflow_rule_actions')
-    .update({ deleted_at: now })
-    .eq('organisation_id', organisationId)
-    .eq('project_id', projectId)
-    .eq('rule_id', ruleId)
-    .is('deleted_at', null)
-
-  if (actionsError) throw actionsError
-
-  const { error } = await db
-    .from('workflow_rules')
-    .update({ deleted_at: now })
-    .eq('organisation_id', organisationId)
-    .eq('project_id', projectId)
-    .eq('id', ruleId)
+}): Promise<void> => {
+  const { error } = await db.rpc('delete_workflow_rule', {
+    p_input: {
+      organisation_id: organisationId,
+      project_id: projectId,
+      rule_id: ruleId,
+    },
+  })
 
   if (error) throw error
 }

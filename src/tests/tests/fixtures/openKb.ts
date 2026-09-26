@@ -9,6 +9,8 @@ const STATE_ID = '11110000-0000-4000-8000-00000000e2e4';
 const USER_ID = '11110000-0000-4000-8000-00000000e2e5';
 const NEW_PROJECT_ID = '11110000-0000-4000-8000-00000000e261';
 const NEW_ISSUE_ID = '11110000-0000-4000-8000-00000000e262';
+const SEEDED_WORKFLOW_RULE_ID = '11110000-0000-4000-8000-00000000e2f1';
+const SEEDED_WORKFLOW_ACTION_ID = '11110000-0000-4000-8000-00000000e2f2';
 
 const permissionCodes = [
   'dashboard.view',
@@ -147,6 +149,33 @@ const issue = {
   },
 };
 
+const seededWorkflowRule = {
+  id: SEEDED_WORKFLOW_RULE_ID,
+  organisation_id: ORG_ID,
+  project_id: PROJECT_ID,
+  name: 'Seeded workflow rule',
+  trigger_event: 'issue_created',
+  state_id: STATE_ID,
+  enabled: true,
+  sort_order: 30,
+  created_at: now,
+  updated_at: now,
+  deleted_at: null,
+};
+
+const seededWorkflowAction = {
+  id: SEEDED_WORKFLOW_ACTION_ID,
+  organisation_id: ORG_ID,
+  project_id: PROJECT_ID,
+  rule_id: SEEDED_WORKFLOW_RULE_ID,
+  action_type: 'add_comment',
+  config: { text: 'Keep this comment' },
+  sort_order: 10,
+  created_at: now,
+  updated_at: now,
+  deleted_at: null,
+};
+
 const defaultProjectTabs = (projectId: string, organisationId = ORG_ID, createdBy = USER_ID) => [
   { tab_key: 'overview', label: 'Overview', sort_order: 10 },
   { tab_key: 'list', label: 'List', sort_order: 20 },
@@ -166,7 +195,7 @@ const defaultProjectTabs = (projectId: string, organisationId = ORG_ID, createdB
   deleted_at: null,
 }));
 
-type MockRow = Record<string, any>;
+type MockRow = Record<string, unknown>;
 
 const buildIssueRelations = (row: MockRow, projects: MockRow[], states: MockRow[]) => ({
   ...row,
@@ -355,8 +384,8 @@ export const installOpenKbMockSupabase = async (page: Page) => {
     module_issues: [],
     intake_issues: [],
     project_deploy_boards: [],
-    workflow_rules: [],
-    workflow_rule_actions: [],
+    workflow_rules: [clone(seededWorkflowRule)],
+    workflow_rule_actions: [clone(seededWorkflowAction)],
     api_tokens: [],
     webhooks: [],
     webhook_logs: [],
@@ -372,8 +401,8 @@ export const installOpenKbMockSupabase = async (page: Page) => {
       : table === 'issues'
         ? NEW_ISSUE_ID
         : `11110000-0000-4000-8000-${table.replace(/[^a-z0-9]/gi, '').slice(0, 8).padEnd(8, '0')}${String((store[table]?.length ?? 0) + 1).padStart(4, '0')}`.slice(0, 36);
-  const createRow = (table: string, payload: MockRow) => {
-    const created = {
+  const createRow = (table: string, payload: MockRow): MockRow => {
+    const created: MockRow = {
       ...payload,
       id: payload.id ?? nextIdFor(table),
       created_by: payload.created_by ?? USER_ID,
@@ -392,7 +421,7 @@ export const installOpenKbMockSupabase = async (page: Page) => {
       created.team = null;
       store.project_tabs = [
         ...(store.project_tabs ?? []),
-        ...defaultProjectTabs(created.id, created.organisation_id, created.created_by),
+        ...defaultProjectTabs(created.id as string, created.organisation_id as string, created.created_by as string),
       ];
     }
 
@@ -526,6 +555,88 @@ export const installOpenKbMockSupabase = async (page: Page) => {
     const table = url.pathname.split('/').filter(Boolean).pop() ?? '';
     const method = route.request().method();
     if (url.pathname.includes('/rest/v1/rpc/')) {
+      const rpc = table;
+      if (method === 'POST' && ['create_workflow_rule', 'update_workflow_rule', 'delete_workflow_rule'].includes(rpc)) {
+        const { p_input: input } = JSON.parse(route.request().postData() || '{}');
+
+        if (rpc === 'create_workflow_rule') {
+          const rule = createRow('workflow_rules', {
+            organisation_id: input.organisation_id,
+            project_id: input.project_id,
+            name: input.name,
+            trigger_event: input.trigger_event,
+            state_id: input.state_id ?? null,
+            enabled: input.enabled ?? true,
+            sort_order: input.sort_order ?? 0,
+          });
+          input.actions.forEach((action: MockRow, index: number) => createRow('workflow_rule_actions', {
+            organisation_id: rule.organisation_id,
+            project_id: rule.project_id,
+            rule_id: rule.id,
+            action_type: action.action_type,
+            config: action.config,
+            sort_order: action.sort_order ?? (index + 1) * 10,
+          }));
+        } else if (rpc === 'update_workflow_rule') {
+          const rule = store.workflow_rules.find((row) =>
+            row.id === input.id
+            && row.organisation_id === input.organisation_id
+            && row.project_id === input.project_id,
+          );
+          if (!rule) {
+            await route.fulfill(json({ message: 'Workflow rule not found after update' }, 400));
+            return;
+          }
+
+          for (const key of ['name', 'trigger_event', 'state_id', 'enabled', 'sort_order']) {
+            if (Object.prototype.hasOwnProperty.call(input, key)) rule[key] = input[key];
+          }
+          rule.updated_at = now;
+
+          if (Object.prototype.hasOwnProperty.call(input, 'actions')) {
+            const deletedAt = new Date().toISOString();
+            store.workflow_rule_actions = store.workflow_rule_actions.map((action) =>
+              action.organisation_id === input.organisation_id
+                && action.project_id === input.project_id
+                && action.rule_id === input.id
+                && action.deleted_at === null
+                ? { ...action, deleted_at: deletedAt, updated_at: now }
+                : action,
+            );
+            input.actions.forEach((action: MockRow, index: number) => createRow('workflow_rule_actions', {
+              organisation_id: input.organisation_id,
+              project_id: input.project_id,
+              rule_id: input.id,
+              action_type: action.action_type,
+              config: action.config,
+              sort_order: action.sort_order ?? (index + 1) * 10,
+            }));
+          }
+        } else {
+          const rule = store.workflow_rules.find((row) =>
+            row.id === input.rule_id
+            && row.organisation_id === input.organisation_id
+            && row.project_id === input.project_id,
+          );
+          if (rule) {
+            const deletedAt = new Date().toISOString();
+            rule.deleted_at = deletedAt;
+            rule.updated_at = now;
+            store.workflow_rule_actions = store.workflow_rule_actions.map((action) =>
+              action.organisation_id === input.organisation_id
+                && action.project_id === input.project_id
+                && action.rule_id === input.rule_id
+                && action.deleted_at === null
+                ? { ...action, deleted_at: deletedAt, updated_at: now }
+                : action,
+            );
+          }
+        }
+
+        await route.fulfill(json(null));
+        return;
+      }
+
       await route.fulfill(json(rowsForTable(table, store, store.projects, store.states)));
       return;
     }
