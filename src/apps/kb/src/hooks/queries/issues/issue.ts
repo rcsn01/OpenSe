@@ -3,7 +3,6 @@ import type { IssueFilters, IssueInput, IssueUpdateInput } from '../../../types'
 import { createIssueModule } from '../../../api/issues/concepts/issue'
 import { kbClient } from '../../../api/issues/client'
 import { issueKeys } from '../../../api/issues/kbKeys'
-import { projectKeys } from '../useProjects'
 import { bindQuery } from './bindings'
 
 const issueModule = createIssueModule(kbClient)
@@ -23,11 +22,11 @@ export const useCreateIssue = () => {
     mutationFn: (input: IssueInput) => issueModule.mutations.create(input),
     onSuccess: async (issue, input) => {
       queryClient.setQueryData(issueKeys.detail(input.organisation_id, issue.id), issue)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: issueKeys.all(input.organisation_id) }),
-        queryClient.invalidateQueries({ queryKey: issueKeys.activities(input.organisation_id, issue.id) }),
-        queryClient.invalidateQueries({ queryKey: projectKeys.summary(input.organisation_id) }),
-      ])
+      await Promise.all(
+        issueModule.invalidates.create(input, issue).map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      )
     },
   })
 }
@@ -38,10 +37,11 @@ export const useUpdateIssue = () => {
     mutationFn: (input: IssueUpdateInput) => issueModule.mutations.update(input),
     onSuccess: async (issue, input) => {
       queryClient.setQueryData(issueKeys.detail(input.organisation_id, issue.id), issue)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: issueKeys.all(input.organisation_id) }),
-        queryClient.invalidateQueries({ queryKey: issueKeys.activities(input.organisation_id, issue.id) }),
-      ])
+      await Promise.all(
+        issueModule.invalidates.update(input, issue).map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      )
     },
   })
 }

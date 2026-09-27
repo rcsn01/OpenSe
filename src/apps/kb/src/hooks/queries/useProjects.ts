@@ -14,17 +14,10 @@ import {
   upsertProjectMember,
 } from '../../api/projects'
 import type { ProjectInput, ProjectMemberInput, ProjectTabInput, ProjectTabUpdateInput, ProjectUpdateInput } from '../../types'
+import { projectKeys } from '../../api/projects/kbKeys'
 
-export const projectKeys = {
-  all: (organisationId: string | null) => ['open-kb', 'projects', organisationId] as const,
-  detail: (organisationId: string | null, projectId: string | null) =>
-    ['open-kb', 'projects', organisationId, 'detail', projectId] as const,
-  members: (organisationId: string | null, projectId: string | null) =>
-    ['open-kb', 'projects', organisationId, 'members', projectId] as const,
-  tabs: (organisationId: string | null, projectId: string | null) =>
-    ['open-kb', 'projects', organisationId, 'tabs', projectId] as const,
-  summary: (organisationId: string | null) => ['open-kb', 'project-summary', organisationId] as const,
-}
+export { projectKeys }
+
 
 export const useProjects = (organisationId: string | null) =>
   useQuery({

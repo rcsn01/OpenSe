@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import type { IssueInput, IssueUpdateInput } from '../../../types'
 import { createKbTestClient } from '../../__tests__/kbTestClient'
 import { createIssueModule } from '../concepts/issue'
+import { issueKeys } from '../kbKeys'
+import { projectKeys } from '../../projects/kbKeys'
 
 const ORG = 'org-1'
 const PROJECT = 'proj-1'
@@ -114,7 +117,7 @@ describe('issue concept', () => {
     })
     const issues = createIssueModule(client)
 
-    const issue = await issues.mutations.create({
+    const input: IssueInput = {
       organisation_id: ORG,
       project_id: PROJECT,
       title: '  New issue  ',
@@ -123,7 +126,8 @@ describe('issue concept', () => {
       team_id: '',
       description_html: '  <p>Hi</p>  ',
       description_text: '  Hi  ',
-    })
+    }
+    const issue = await issues.mutations.create(input)
     await flush()
 
     expect(issue).toMatchObject({
@@ -139,6 +143,15 @@ describe('issue concept', () => {
       title: 'New issue',
       priority: 'high',
     })
+
+    // The Activity key must use the persisted result's ID — IssueInput carries no id.
+    const createKeys = issues.invalidates.create(input, issue)
+    expect(createKeys).toEqual([
+      issueKeys.all(ORG),
+      issueKeys.activities(ORG, issue.id),
+      projectKeys.summary(ORG),
+    ])
+    expect(createKeys).not.toContainEqual(issueKeys.detail(ORG, issue.id))
   })
 
   it('update pre-reads then updates and journals previous/current values', async () => {
@@ -151,13 +164,14 @@ describe('issue concept', () => {
     })
     const issues = createIssueModule(client)
 
-    const updated = await issues.mutations.update({
+    const input: IssueUpdateInput = {
       id: 'i1',
       organisation_id: ORG,
       title: '  After  ',
       priority: 'high',
       state_id: '',
-    })
+    }
+    const updated = await issues.mutations.update(input)
     await flush()
 
     expect(updated).toMatchObject({ title: 'After', priority: 'high', state_id: null })
@@ -165,5 +179,15 @@ describe('issue concept', () => {
     const payload = client.tables.issue_activities[0].payload as Record<string, unknown>
     expect(payload.previous).toMatchObject({ title: 'Before', priority: 'low', target_date: '2026-01-10' })
     expect(payload.current).toMatchObject({ title: 'After', priority: 'high', state_id: null })
+
+    // Update never refreshes Project summary: field edits cannot change the summary's
+    // counts, and neither write declares the detail key (the hooks patch that entry).
+    const updateKeys = issues.invalidates.update(input, updated)
+    expect(updateKeys).toEqual([
+      issueKeys.all(ORG),
+      issueKeys.activities(ORG, updated.id),
+    ])
+    expect(updateKeys).not.toContainEqual(projectKeys.summary(ORG))
+    expect(updateKeys).not.toContainEqual(issueKeys.detail(ORG, updated.id))
   })
 })

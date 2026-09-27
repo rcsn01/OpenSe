@@ -1,9 +1,12 @@
 // The Issue concept: detail fetch, filtered list, create and update with journaling
 // (plan §4: issue concept). Owns the filter engine (join-filter intersection + target-date
 // windows + search); the wire shapes are preserved verbatim from api/issues/index.ts.
+// The `invalidates` metadata declares which query keys a successful write makes stale —
+// pure key selection, executed by the hooks (issue write refresh policy).
 import type { Issue, IssueFilters, IssueInput, IssueUpdateInput } from '../../../types'
 import type { KbBuilder, KbClient, KbRow, KbTable } from '../client'
 import { issueKeys } from '../kbKeys'
+import { projectKeys } from '../../projects/kbKeys'
 import { ISSUE_SELECT, fireAndForget, journalIssueActivity, liveRows, scoped, unwrap } from '../runtime'
 
 const intersectIssueIds = (current: Set<string> | null, nextIds: string[]) => {
@@ -215,5 +218,19 @@ export const createIssueModule = (client: KbClient) => {
     },
   }
 
-  return { keys, fetch, mutations }
+  const invalidates = {
+    // The Activity key needs the persisted result's ID: IssueInput has no id, and an
+    // update refreshes only Issue-scoped data — Project summary counts are unaffected.
+    create: (input: IssueInput, issue: Issue) => [
+      issueKeys.all(input.organisation_id),
+      issueKeys.activities(input.organisation_id, issue.id),
+      projectKeys.summary(input.organisation_id),
+    ],
+    update: (input: IssueUpdateInput, issue: Issue) => [
+      issueKeys.all(input.organisation_id),
+      issueKeys.activities(input.organisation_id, issue.id),
+    ],
+  }
+
+  return { keys, fetch, mutations, invalidates }
 }
