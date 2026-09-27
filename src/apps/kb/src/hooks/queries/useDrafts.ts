@@ -7,6 +7,7 @@ import {
   publishDraftIssue,
   updateDraftIssue,
 } from '../../api/drafts'
+import { projectKeys } from './useProjects'
 
 export const draftKeys = {
   list: (organisationId: string | null, profileId: string | null) =>
@@ -78,7 +79,7 @@ export const usePublishDraftIssue = () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['open-kb', 'draft-issues', input.organisationId] }),
         queryClient.invalidateQueries({ queryKey: ['open-kb', 'issues', input.organisationId] }),
-        queryClient.invalidateQueries({ queryKey: ['open-kb', 'project-summary', input.organisationId] }),
+        queryClient.invalidateQueries({ queryKey: projectKeys.summary(input.organisationId) }),
         queryClient.setQueryData(['open-kb', 'issues', input.organisationId, 'detail', issue.id], issue),
       ])
     },

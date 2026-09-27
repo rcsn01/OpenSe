@@ -23,7 +23,7 @@ import {
   useIssueStates,
   useOrganisationMemberProfiles,
   useProjectIssueAttachments,
-} from '../../hooks/queries/useIssues'
+} from '../../hooks/queries/issues'
 import { useCycleIssueLinks, useCycles, useModuleIssueLinks, useModules } from '../../hooks/queries/usePlanning'
 import {
   useProject,
@@ -246,7 +246,7 @@ export const ProjectDetailPage = () => {
   const issueIds = useMemo(() => issues.map((issue) => issue.id).sort(), [issues])
   const { data: states = [] } = useIssueStates(organisationId, projectId, needsStates)
   const { data: teams = [] } = useTeams(needsIssues ? organisationId : null)
-  const { data: labels = [] } = useIssueLabels(organisationId, projectId, needsLabels)
+  useIssueLabels(organisationId, projectId, needsLabels)
   const { data: members = [] } = useOrganisationMemberProfiles(organisationId, needsMembers)
   const { data: projectIssueAssignees = [] } = useProjectIssueAssignees(organisationId, projectId, routeTabKey === 'list' || routeTabKey === 'timeline')
   const { data: cycles = [] } = useCycles(organisationId, projectId, needsCycles)

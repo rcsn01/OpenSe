@@ -1,6 +1,9 @@
 import { db } from '../supabaseClient'
-import { createIssue } from './issues'
+import { createIssueModule } from './issues/concepts/issue'
+import { kbClient } from './issues/client'
 import type { DraftIssue, DraftIssueInput, DraftIssueUpdateInput, Issue } from '../types'
+
+const issueModule = createIssueModule(kbClient)
 
 const draftIssueSelect = `
   id,
@@ -144,7 +147,7 @@ export const publishDraftIssue = async ({
   draftId: string
 }): Promise<Issue> => {
   const draft = await fetchDraftIssue({ organisationId, draftId })
-  const issue = await createIssue({
+  const issue = await issueModule.mutations.create({
     organisation_id: draft.organisation_id,
     project_id: draft.project_id,
     title: draft.title ?? 'Untitled draft',

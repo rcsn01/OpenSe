@@ -14,7 +14,7 @@ import {
 } from '@repo/ui'
 import { GripVertical, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { useOrganisationMemberProfiles } from '../../hooks/queries/useIssues'
+import { useOrganisationMemberProfiles } from '../../hooks/queries/issues'
 import {
   useCreateWorkflowRule,
   useDeleteWorkflowRule,
@@ -518,9 +518,9 @@ export const ProjectWorkflowPanel = ({
         </section>
       </div>
 
-      <Dialog open={editorOpen} onOpenChange={(open) => {
-        setEditorOpen(open)
-        if (!open) resetEditor()
+      <Dialog open={editorOpen} onClose={() => {
+        setEditorOpen(false)
+        resetEditor()
       }}>
         <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>

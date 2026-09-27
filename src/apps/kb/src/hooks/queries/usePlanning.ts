@@ -15,6 +15,7 @@ import {
   removeIssueModuleLink,
 } from '../../api/planning'
 import type { CycleInput, ModuleInput } from '../../types'
+import { projectKeys } from './useProjects'
 
 export const planningKeys = {
   cycles: (organisationId: string | null, projectId?: string | null) =>
@@ -90,7 +91,7 @@ export const useCreateCycle = () => {
     onSuccess: async (_cycle, input) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['open-kb', 'cycles', input.organisation_id] }),
-        queryClient.invalidateQueries({ queryKey: ['open-kb', 'project-summary', input.organisation_id] }),
+        queryClient.invalidateQueries({ queryKey: projectKeys.summary(input.organisation_id) }),
       ])
     },
   })
@@ -104,7 +105,7 @@ export const useCreateModule = () => {
     onSuccess: async (_module, input) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['open-kb', 'modules', input.organisation_id] }),
-        queryClient.invalidateQueries({ queryKey: ['open-kb', 'project-summary', input.organisation_id] }),
+        queryClient.invalidateQueries({ queryKey: projectKeys.summary(input.organisation_id) }),
       ])
     },
   })

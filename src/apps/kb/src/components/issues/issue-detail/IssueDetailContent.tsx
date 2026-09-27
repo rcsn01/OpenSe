@@ -68,7 +68,7 @@ import {
   useUpdateIssue,
   useUploadIssueAttachment,
   useVoteForIssue,
-} from '../../../hooks/queries/useIssues'
+} from '../../../hooks/queries/issues'
 import {
   useAddIssueCycleLink,
   useAddIssueModuleLink,
@@ -398,7 +398,7 @@ export const IssueDetailContent = ({
 
   const handleRemoveAttachment = async (attachmentId: string, storagePath?: string | null) => {
     try {
-      await removeAttachment.mutateAsync({ organisationId, attachmentId, storagePath })
+      await removeAttachment.mutateAsync({ organisationId, issueId: issue.id, attachmentId, storagePath })
       toast.success('Attachment removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove attachment')
@@ -424,7 +424,7 @@ export const IssueDetailContent = ({
 
   const handleRemoveBlocker = async (blockerId: string) => {
     try {
-      await removeBlocker.mutateAsync({ organisationId, blockerId })
+      await removeBlocker.mutateAsync({ organisationId, issueId: issue.id, blockerId })
       toast.success('Blocker removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove blocker')
@@ -451,7 +451,7 @@ export const IssueDetailContent = ({
 
   const handleRemoveRelation = async (relationId: string) => {
     try {
-      await removeRelation.mutateAsync({ organisationId, relationId })
+      await removeRelation.mutateAsync({ organisationId, issueId: issue.id, relationId })
       toast.success('Relation removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove relation')
@@ -482,7 +482,7 @@ export const IssueDetailContent = ({
 
   const handleRemoveLink = async (linkId: string) => {
     try {
-      await removeLink.mutateAsync({ organisationId, linkId })
+      await removeLink.mutateAsync({ organisationId, issueId: issue.id, linkId })
       toast.success('Link removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove link')
@@ -494,7 +494,7 @@ export const IssueDetailContent = ({
 
     try {
       if (currentSubscriber) {
-        await unsubscribeFromIssue.mutateAsync({ organisationId, subscriberId: currentSubscriber.id })
+        await unsubscribeFromIssue.mutateAsync({ organisationId, issueId: issue.id, subscriberId: currentSubscriber.id })
         toast.success('Unsubscribed from issue')
       } else {
         await subscribeToIssue.mutateAsync({
@@ -515,7 +515,7 @@ export const IssueDetailContent = ({
 
     try {
       if (currentVote) {
-        await removeIssueVote.mutateAsync({ organisationId, voteId: currentVote.id })
+        await removeIssueVote.mutateAsync({ organisationId, issueId: issue.id, voteId: currentVote.id })
         toast.success('Vote removed')
       } else {
         await voteForIssue.mutateAsync({
@@ -563,7 +563,7 @@ export const IssueDetailContent = ({
 
     try {
       if (existingReactionId) {
-        await removeIssueReaction.mutateAsync({ organisationId, reactionId: existingReactionId })
+        await removeIssueReaction.mutateAsync({ organisationId, issueId: issue.id, reactionId: existingReactionId })
       } else {
         await addIssueReaction.mutateAsync({
           organisationId,
@@ -587,7 +587,7 @@ export const IssueDetailContent = ({
 
     try {
       if (existingReactionId) {
-        await removeCommentReaction.mutateAsync({ organisationId, reactionId: existingReactionId })
+        await removeCommentReaction.mutateAsync({ organisationId, issueId: issue.id, reactionId: existingReactionId })
       } else {
         await addCommentReaction.mutateAsync({
           organisationId,
@@ -646,7 +646,7 @@ export const IssueDetailContent = ({
 
   const handleRemoveLabel = async (linkId: string) => {
     try {
-      await removeLabelLink.mutateAsync({ organisationId, linkId })
+      await removeLabelLink.mutateAsync({ organisationId, issueId: issue.id, linkId })
       toast.success('Label removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove label')
@@ -672,7 +672,7 @@ export const IssueDetailContent = ({
 
   const handleRemoveAssignee = async (assigneeId: string) => {
     try {
-      await removeAssignee.mutateAsync({ organisationId, assigneeId })
+      await removeAssignee.mutateAsync({ organisationId, issueId: issue.id, assigneeId })
       toast.success('Assignee removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove assignee')
@@ -698,7 +698,7 @@ export const IssueDetailContent = ({
 
   const handleRemoveMention = async (mentionId: string) => {
     try {
-      await removeMention.mutateAsync({ organisationId, mentionId })
+      await removeMention.mutateAsync({ organisationId, issueId: issue.id, mentionId })
       toast.success('Mention removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove mention')

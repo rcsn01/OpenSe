@@ -6,7 +6,7 @@ import { IssueDetailContent } from '../../issues/issue-detail/IssueDetailContent
 import { CycleDetailContent, CycleProgressRing as DetailCycleProgressRing } from '../../cycles/CycleDetailContent'
 import { buildCycleDetailModel } from '../../cycles/cycleDetailModel'
 import { EntityPreviewPaneShell } from '../../entity-preview/EntityPreviewPaneShell'
-import { useIssue } from '../../../hooks/queries/useIssues'
+import { useIssue } from '../../../hooks/queries/issues'
 import type { Cycle, CycleIssueLink, Issue, IssueAssignee, IssueState, ModuleIssueLink, OpenKbTeam, OrganisationMemberProfile, ProjectModule } from '../../../types'
 import { formatIssueKey, issuePriorityOptions, issuePriorityTone as priorityTone } from '../../../lib/issueFormatting'
 import { formatShortDate } from '../../../lib/dateFormatting'

@@ -2,7 +2,7 @@ import { useParams } from 'react-router-dom'
 import { EmptyState } from '@repo/ui'
 import { OpenKbPageShell } from '../../../components/OpenKbPageShell'
 import { useOrganisation } from '../../../contexts/OrganisationContext'
-import { useIssue } from '../../../hooks/queries/useIssues'
+import { useIssue } from '../../../hooks/queries/issues'
 import { IssueDetailContent } from '../../../components/issues/issue-detail/IssueDetailContent'
 
 export { IssueDetailContent } from '../../../components/issues/issue-detail/IssueDetailContent'

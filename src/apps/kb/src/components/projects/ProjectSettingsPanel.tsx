@@ -10,7 +10,7 @@ import {
   useIssueLabels,
   useIssueStates,
   useOrganisationMemberProfiles,
-} from '../../hooks/queries/useIssues'
+} from '../../hooks/queries/issues'
 import {
   useProjectMembers,
   useRemoveProjectMember,

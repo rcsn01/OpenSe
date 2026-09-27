@@ -14,7 +14,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { ArrowUpDown, ChevronDown, Circle, ListFilter, Plus, Search, SlidersHorizontal, TableProperties } from 'lucide-react'
 import { toast } from 'sonner'
-import { useUpdateIssue } from '../../hooks/queries/useIssues'
+import { useUpdateIssue } from '../../hooks/queries/issues'
 import type { Issue } from '../../types'
 import { formatShortDate } from '../../lib/dateFormatting'
 import { getOpenKbItemColor, getOpenKbTextColorForBackground } from '../../lib/openKbColors'

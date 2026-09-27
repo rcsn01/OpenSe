@@ -17,7 +17,7 @@ import {
   useIssues,
   useIssueStates,
   useOrganisationMemberProfiles,
-} from '../../hooks/queries/useIssues'
+} from '../../hooks/queries/issues'
 import { useCycleIssueLinks, useCycles, useModuleIssueLinks, useModules } from '../../hooks/queries/usePlanning'
 import { useTeams } from '../../hooks/queries/useTeams'
 import { buildBoardColumns } from '../../lib/issueViews'
