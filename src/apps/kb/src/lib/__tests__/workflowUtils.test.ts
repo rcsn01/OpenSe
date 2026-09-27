@@ -1,3 +1,7 @@
+// @vitest-environment node
+/// <reference types="node" />
+
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   parseWorkflowAction,
@@ -12,6 +16,14 @@ import type {
   WorkflowRule,
   WorkflowRuleActionFor,
 } from '../../types'
+
+type SharedActionCase = {
+  id: string
+  action_type: string
+  config: unknown
+  accepts: boolean
+  error_field?: string
+}
 
 const ORG_ID = '11110000-0000-4000-8000-000000000001'
 const PROJECT_ID = '11110000-0000-4000-8000-000000000002'
@@ -81,27 +93,64 @@ describe('workflowUtils', () => {
     expect(summarizeWorkflowAction(action('create_subtasks', { items: [{ title: 'One' }, { title: '  ' }] }))).toBe('Create subtasks (2)')
   })
 
-  it('parses and preserves each supported action config shape', () => {
-    const validCases: Array<[WorkflowActionType, unknown]> = [
-      ['assign_users', { profile_ids: [USER_ID, USER_ID] }],
-      ['assign_team', { team_id: TEAM_ID }],
-      ['set_due_date', { mode: 'absolute', date: '2026-06-20' }],
-      ['set_due_date', { mode: 'relative', days: -3 }],
-      ['add_comment', { text: 'Ready for review' }],
-      ['create_subtasks', { items: [{ title: '  ' }, { title: 'Review', state_id: STATE_ID, priority: 'high' }] }],
-      ['create_subtasks', { items: [{ title: 'Review', state_id: null, priority: null }] }],
-      ['create_subtasks', { items: [{ title: 'Tab\tand newline\ncontent' }] }],
-    ]
+  it('shares action-shape cases with the PostgreSQL contract test', () => {
+    const sql = readFileSync(
+      new URL('../../../../../../supabase/tests/open_kb_workflow_action_config_test.sql', import.meta.url),
+      'utf8',
+    )
+    const caseBlocks = [...sql.matchAll(
+      /v_shared_action_contract_cases\s+CONSTANT\s+JSONB\s*:=\s*\$workflow_action_contract_cases\$([\s\S]*?)\$workflow_action_contract_cases\$::JSONB/g,
+    )]
 
-    for (const [type, config] of validCases) {
-      const result = parseWorkflowAction(type, config)
-      expect(result.ok, `${type}: ${JSON.stringify(config)}`).toBe(true)
+    if (caseBlocks.length !== 1) {
+      throw new Error(`Expected exactly one workflow action contract JSON block, found ${caseBlocks.length}`)
+    }
+
+    let cases: SharedActionCase[]
+    try {
+      const parsed: unknown = JSON.parse(caseBlocks[0][1])
+      if (!Array.isArray(parsed)) throw new Error('the value must be a JSON array')
+      cases = parsed as SharedActionCase[]
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new Error(`Could not parse $workflow_action_contract_cases$: ${message}`)
+    }
+
+    const caseIds = cases.map(({ id }) => id)
+    expect(caseIds.every((id) => typeof id === 'string' && id.trim().length > 0)).toBe(true)
+    expect(new Set(caseIds).size).toBe(caseIds.length)
+
+    for (const testCase of cases) {
+      const result = parseWorkflowAction(testCase.action_type, testCase.config)
+      expect(result.ok, testCase.id).toBe(testCase.accepts)
       if (result.ok) {
-        expect(result.value.action_type).toBe(type)
-        expect(result.value.config).toEqual(config)
-        expect(result.value.config).not.toHaveProperty('action_type')
+        expect(result.value.action_type, testCase.id).toBe(testCase.action_type)
+        expect(result.value.config, testCase.id).toEqual(testCase.config)
+        expect(result.value.config, testCase.id).not.toHaveProperty('action_type')
+      } else {
+        expect(typeof testCase.error_field, `${testCase.id} requires an error_field`).toBe('string')
+        expect(result.error.field, testCase.id).toBe(testCase.error_field)
       }
     }
+  })
+
+  it('accepts a shape-valid subtask state ID without resolving it', () => {
+    expect(parseWorkflowAction('create_subtasks', {
+      items: [{ title: 'Review', state_id: STATE_ID, priority: 'high' }],
+    })).toEqual({
+      ok: true,
+      value: {
+        action_type: 'create_subtasks',
+        config: { items: [{ title: 'Review', state_id: STATE_ID, priority: 'high' }] },
+      },
+    })
+  })
+
+  it('rejects a non-string action type in the parser', () => {
+    expect(parseWorkflowAction(null, {})).toMatchObject({
+      ok: false,
+      error: { field: 'action_type' },
+    })
   })
 
   it('accepts PostgreSQL integer endpoints in the TypeScript parser', () => {
@@ -110,54 +159,6 @@ describe('workflowUtils', () => {
         ok: true,
         value: { config: { mode: 'relative', days } },
       })
-    }
-  })
-
-  it('rejects malformed roots, keys, and action types with field-specific errors', () => {
-    const invalidCases: Array<[unknown, unknown, string]> = [
-      ['assign_users', null, 'config'],
-      ['assign_users', [], 'config'],
-      ['assign_users', { profile_ids: [USER_ID], unexpected: true }, 'config.unexpected'],
-      ['assign_users', { profile_ids: [] }, 'profile_ids'],
-      ['assign_users', { profile_ids: ['not-a-profile-uuid'] }, 'profile_ids[0]'],
-      ['assign_team', { team_id: '' }, 'team_id'],
-      ['assign_team', { team_id: 'not-a-team-uuid' }, 'team_id'],
-      ['assign_team', { team_id: USER_ID, extra: true }, 'config.extra'],
-      ['set_due_date', { mode: 'unknown', date: '2026-06-20' }, 'mode'],
-      ['set_due_date', { mode: 'absolute', date: '2026-06-20', days: 1 }, 'config.days'],
-      ['set_due_date', { mode: 'absolute', date: 20260620 }, 'date'],
-      ['set_due_date', { mode: 'relative', days: '3' }, 'days'],
-      ['set_due_date', { mode: 'relative', days: 1.5 }, 'days'],
-      ['set_due_date', { mode: 'relative', days: 2147483648 }, 'days'],
-      ['set_due_date', { mode: 'relative', days: -2147483649 }, 'days'],
-      ['add_comment', { text: ' \t\n\v\f\r' }, 'text'],
-      ['add_comment', { text: 12 }, 'text'],
-      ['create_subtasks', { items: [] }, 'items'],
-      ['create_subtasks', { items: [{ title: '\t\n\v\f' }] }, 'items'],
-      ['create_subtasks', { items: [null, { title: 'Valid' }] }, 'items[0]'],
-      ['create_subtasks', { items: [{ title: 'Valid' }, { title: 2 }] }, 'items[1].title'],
-      ['create_subtasks', { items: [{ title: 'Valid', extra: true }] }, 'items[0].extra'],
-      ['create_subtasks', { items: [{ title: 'Valid', state_id: 'not-a-state-uuid' }] }, 'items[0].state_id'],
-      ['create_subtasks', { items: [{ title: 'Valid', priority: 'critical' }] }, 'items[0].priority'],
-      ['new_action', {} , 'action_type'],
-    ]
-
-    for (const [type, config, field] of invalidCases) {
-      const result = parseWorkflowAction(type, config)
-      expect(result.ok, `${String(type)}: ${JSON.stringify(config)}`).toBe(false)
-      if (!result.ok) expect(result.error.field).toBe(field)
-    }
-  })
-
-  it('checks exact Gregorian dates and the four-digit year range', () => {
-    for (const date of ['0001-01-01', '2000-02-29', '9999-12-31']) {
-      expect(parseWorkflowAction('set_due_date', { mode: 'absolute', date }).ok).toBe(true)
-    }
-
-    for (const date of ['0000-01-01', '1900-02-29', '2026-02-29', '2026-02-30', '2026-2-03', '2026-06-20T00:00:00Z']) {
-      const result = parseWorkflowAction('set_due_date', { mode: 'absolute', date })
-      expect(result.ok, date).toBe(false)
-      if (!result.ok) expect(result.error.field).toBe('date')
     }
   })
 
