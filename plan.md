@@ -1,359 +1,417 @@
-# Implementation plan — One seam for every Open-KB concept
+# Implementation plan — Deep modules for the Issue detail surface
 
 **Status:** Ready to implement; the design tree below is fully resolved (every clarification question answered with its recommended answer).
-**Scope:** Candidate 1 from the 2026-09-28 architecture review: all twelve non-Issue api modules and their eleven hook files migrate onto the `KbClient` seam, and the seam is hardened to carry them (count/head, upsert conflict targets, nulls ordering, Edge Functions, RPC seeding). This subsumes the migration the 2025-09-28 review queued as "candidate 2" (workflows.ts onto the seam).
-**Domain language:** Issue, Project, Team, Cycle, Module, Workflow Rule, Draft, Organisation, Member profile are defined in `CONTEXT.md`. This plan widens two concepts `CONTEXT.md` already names — the **Issue store**'s seam — and adds two terms: **Concept module** and **KbClient port** (added to `CONTEXT.md`, see §4).
+**Scope:** Candidate 1 from the 2026-09-28 architecture review: the Open-KB Issue detail surface (`src/apps/kb/src/components/issues/**`) is reorganised from one 1172-line module plus two pass-through children into per-concept deep modules that mirror the api layer's concept-module organisation. The api layer, the hooks layer, the KbClient port, every key factory, every invalidation, and every wire request are untouched. This is a UI-layer deepening only: same behaviour, same DOM, same toasts, same payloads (one pinned exception: per-surface picker selection state, Q17).
+**Domain language:** Issue, Label, Assignee, Mention, Cycle, Module, Comment, Activity, Reaction, Subscriber, Vote, Blocker, Relation, External Link, Attachment, Member profile, Issue store, Concept module, KbClient port are defined in `CONTEXT.md`. This plan adds one term: **Issue concern module** (added to `CONTEXT.md` with this plan).
 
 ## 1. Current state and friction
 
-The seam exists and is proven: `src/apps/kb/src/api/issues/client.ts` says at line 1, "concept modules import this, never supabaseClient." The Issue store's seventeen concept modules obey. Nobody else does. Twelve sibling api modules import `db` / `supabase` from `../supabaseClient` directly:
+The seam migration is done: the Issue store's seventeen concept modules sit behind the KbClient port, and sixteen per-concept hook files (`src/apps/kb/src/hooks/queries/issues/*.ts`, one file per concept except the deliberately hook-less `views` module) bind them. The friction has moved into the UI layer that consumes those hooks, and it is concentrated in one file.
 
-| Module | Lines | Exports | kb tables touched | Copies of shared policy | Tests |
-|---|---|---|---|---|---|
-| `api/settings.ts` | 608 | 26 | feature_flags, app_permissions, roles, role_permissions, api_tokens, webhooks, webhook_logs, organisation_integrations, github_repositories, github_repository_syncs, github_comment_syncs, slack_project_syncs | `normalizeSingle` :57 | none |
-| `api/planning.ts` | 445 | 13 | cycles, modules, estimate_points, cycle_issues, module_issues (+ projects and estimates embeds) | `normalizeSingle` :119 | none |
-| `api/projects.ts` | 322 | 14 | projects, project_members, project_tabs (+ issues/cycles/modules head-counts) | `normalizeSingle` :62 | none (keys only) |
-| `api/teams.ts` | 181 | 9 | teams, team_members (+ profiles embed) | `normalizeSingle` :31 | pure helper only |
-| `api/personal.ts` | 185 | 5 | user_favorites, user_recent_visits | — | none |
-| `api/analytics.ts` | 178 | 1 | projects, cycles, modules, intake_issues (+ issues query embedding project/state) | `normalizeSingle` :16 | none |
-| `api/drafts.ts` | 167 | 6 | draft_issues (+ publishes through the Issue store) | — | none |
-| `api/deployBoards.ts` | 158 | 7 | project_deploy_boards | — | none |
-| `api/workflows.ts` | 157 | 4 | workflow_rules, workflow_rule_actions (+ states embed) | `normalizeSingle` :39 | fetch path, via hand-rolled `vi.mock` |
-| `api/notifications.ts` | 157 | 5 | notifications, user_notification_preferences | — | none |
-| `api/organisations.ts` | 34 | 1 | organisation_members (public schema) + organisations, organisation_member_app_seats embeds | `normalizeSingle` :9 | none |
-| `api/permissions.ts` | 13 | 1 | my_permissions (kb view) | — | none |
+`src/apps/kb/src/components/issues/issue-detail/IssueDetailContent.tsx` — 1172 lines, the app's largest module:
 
-Specific friction, verified with line refs:
+- It binds **57 concept hooks** (24 queries, 32 mutations) plus `useAuth` (hook imports :41–84, bindings :148–205). One module holds every Issue concept the surface can display.
+- It owns **24 `useState`** fields (:206–233): six draft-form fields (title, priority, stateId, teamId, estimatePointId, description), 15 picker selections (selectedLabelId, selectedAssigneeId, selectedMentionId, selectedCycleId, selectedModuleId, selectedBlockerIssueId, selectedRelationIssueId, relationType, linkTitle, linkUrl, linkType, newLabelName, newLabelColor, selectedFile, fileInputKey), the composer pair (comment, commentEditorKey), and activityTab.
+- It defines **29 command handlers** (:307–758) hand-rolling the same choreography — guard → `mutateAsync` → reset selection → `toast.success` → catch → `toast.error` (the two reaction toggles omit the success toast; the file-select handler is a plain setter). The file makes **34 mutation invocation sites** and **56 toast calls**.
+- Understanding any one concept (how does adding a Label work?) requires reading this one file end to end; there is no locality: a Label bug, a Vote bug, and an Attachment bug all live in the same 1172 lines.
 
-1. **The policies are restated per function.** `normalizeSingle` has seven module copies plus the canonical one (`api/issues/runtime.ts:69` — whose comment says of `organisations.ts`, "keeps its own until it migrates"); `if (error) throw error` is hand-rolled 87 times across the twelve modules (canonical: `unwrap`, runtime.ts:61); `.is('deleted_at', null)` is re-typed 40 times (canonical: `liveRows`); `.eq('organisation_id', …)` appears in every module but `organisations.ts`, which scopes by `user_id` (canonical: `scoped`). Ten of twelve modules have zero tests, and the in-memory adapter that would test them cannot be pointed at any of these modules.
-2. **Soft-delete payloads are scattered and undocumented.** Five conventions coexist: `deleted_at` only (project_members :227, project_tabs :322, cycle_issues :340, module_issues :440, teams :119, team_members :176, project_deploy_boards :121); `{deleted_at, status: 'deleted'}` (user_favorites :146, draft_issues :135); `{deleted_at, status: 'disabled'}` (webhooks :264, github_repositories :376, slack_project_syncs :571); hard delete (role_permissions :135); RPC-owned (workflows). The Issue store's `softDelete` (runtime.ts:78) already carries a growing per-table conditional (`issue_labels` / `issue_assignees` write only `deleted_at`).
-3. **Four wire features are missing from the port.** Count/head selects (`projects.ts:155–158`, `analytics.ts:46–55`), `upsert` with `onConflict` (`projects.ts:196–204`), `order` with `nullsFirst` (`planning.ts:136`, `personal.ts:113`, `drafts.ts:48`), and Edge Functions (`settings.ts:585`, `:601`; `deployBoards.ts:137`). Until they exist, the modules cannot cross.
-4. **The hooks own their own invalidation policy.** Eleven hook files, 49 mutations, each hand-writing `useQueryClient` + `onSuccess` lists (all but the two OAuth mutations, which invalidate nothing). Sixteen raw key literals stand where factories should be. Prefix sweeps: `useRemoveTeamMember` invalidates `['open-kb','teams',org,'members']` (useTeams.ts:85), `useRemoveProjectMember` invalidates `['open-kb','projects',org,'members']` (useProjects.ts:102), `useCreateCycle`/`useCreateModule` use raw `['open-kb','cycles',org]`/`['open-kb','modules',org]` and `useRemoveIssueCycleLink`/`useRemoveIssueModuleLink` use raw `['open-kb','issue-cycles',org]`/`['open-kb','issue-modules',org]` (usePlanning.ts:93, :107, :131, :153), `useUpdateDraftIssue`/`useDeleteDraftIssue`/`usePublishDraftIssue` all invalidate raw `['open-kb','draft-issues',org]` (useDrafts.ts:53, :67, :80), `useMarkNotificationRead` invalidates raw `['open-kb','notifications',org]` (useNotifications.ts:37), and `useRemoveFavorite` invalidates raw `['open-kb','personal',org]` (usePersonal.ts:53). Hand-copied Issue-store shapes: `usePublishDraftIssue` writes `['open-kb','issues',org]` and `['open-kb','issues',org,'detail',id]` (useDrafts.ts:81, :83). Cross-domain: `useSetRolePermission` invalidates `['open-kb','permissions',org]`, a key owned by `usePermissions` (useSettings.ts:152). And `useAnalytics` (:6) and `usePermissions` (:6) have no key factory at all. Nothing tests any of it.
-5. **Three files lie about their scope.** `api/issues/client.ts` and `api/issues/runtime.ts` are named "issues" but after this plan serve every concept; `hooks/queries/issues/bindings.ts` likewise.
+Its children are pass-throughs — interface ≈ implementation, the textbook shallow module:
 
-What already works and must not regress: the port and both adapters (`client.ts`, `api/__tests__/kbTestClient.ts` — whose undeclared-embed-throws-loudly discipline is the model); the seventeen issue concept modules and their tests; `bindQuery`/`bindMutation` and their test; the `issueKeys` registry with its documented historical shapes (`api/issues/kbKeys.ts` — "consumers depend on these exact shapes"); `projectKeys` (`api/projects/kbKeys.ts`), already imported by the Issue concept itself (`concepts/issue.ts:9`) and by the planning/teams/drafts hooks; the Workflow action contract module and its pinned row-parser behavior (`fetchProjectWorkflowRules` rejects the whole project query when one action row is malformed).
+- `IssuePropertiesSidebar.tsx` (440 lines) takes **62 props** (37 data/pending values, 25 callbacks; type at :88–150) and holds **zero internal state**. Every value arrives from the parent and is handed to JSX. It is not a module with an interface; it is the parent's body extracted into another file.
+- `IssueConnectionsSection.tsx` (205 lines) takes **26 props** (:23–76), likewise zero internal state.
+
+Only one module in the whole surface is tested: `issueDetailDerived.ts` (86 lines, 18 inputs → 7 Sets + 7 available lists + 3 current-row finders; one 120-line test). Everything else — every handler, every guard, every toggle branch, every payload — is reachable only by mounting 1172 lines. `src/apps/kb` has `@testing-library/react` installed and jsdom configured; the hooks layer already established the jsdom + `renderHook` + `QueryClientProvider` pattern (`hooks/queries/issues/__tests__/issue.test.tsx`, `hooks/queries/__tests__/bindings.test.tsx`) and `root-redirect.test.tsx` already mocks the auth hook — but no test anywhere mocks the per-concept hook files, and the issue-detail UI layer has no tests at all. The pattern this plan needs is absent.
+
+Duplication, verified with line refs (each row is one concept rendered or built twice):
+
+| Concept | Copy A | Copy B |
+|---|---|---|
+| Assignee add/remove | inline row in the form (:833–861) | sidebar group (sidebar :312) — plus a third surface, the toolbar avatar (:775) |
+| Blocker add/remove | inline "Dependencies" row (:897–925) | `IssueConnectionsSection` blockers column (:89–118) |
+| Attachment upload/remove | main-flow section (:981–1006) | sidebar group (sidebar :216) |
+| Vote toggle | toolbar (:784) | sidebar (:171) |
+| Favorite payload ≡ recent-visit payload | visit effect :283–296 | `handleToggleFavorite` :534–559 |
+| Rich-text payload (`description_json/html/text`) | `handleSave` :307–322, `handleComment` :350–360 | `CreateIssueDialog` :86, :109 |
+| `priorityOptions` | canonical `lib/issueFormatting.ts:11` | `CreateIssueDialog.tsx:15–21` local copy |
+| "Is this Issue complete?" | `:278` (with draft-state variant) | five more copies elsewhere (candidate 2's finding; sites listed in §8) |
+
+What already works and must not regress: the per-concept hook files (16 modules behind the barrel `hooks/queries/issues/index.ts`, which also re-exports `issueKeys`), `bindQuery`/`bindMutation`, the `issueKeys` registry, the pane/expanded dual-mode layout (`mode="pane"` hardcoded by the caller at `ProjectIssueListTable.tsx:772`, `hideToolbar` with it), the `key={issue.id}` remount contract at both callers (`pages/projects/issues/IssueDetailPage.tsx:25`, `ProjectIssueListTable.tsx:768`), and `issueDetailDerived.test.ts` while its module lives.
 
 ## 2. Recommended decisions (applied)
 
 The design tree, walked to completion with recommended answers adopted:
 
-❓ **Q1 — What is the deepened module?**
-➡️ Every api module becomes a **concept module** in exactly the shape the Issue store already uses: a factory `create<Concept>Module(client: KbClient)` returning `{ keys?, fetch, mutations, invalidates }` (subscribers and votes return `keys`; states does not — both are legitimate). The port becomes the only place Supabase is named. Twelve function bags over `db` become twelve factories over the seam, and every one of them becomes testable by passing `createKbTestClient(seed)`. Function bodies move close to unchanged; the depth comes from where the policy lives, not from rewriting logic.
+❓ **Q1 — What is the deepened module: one `useIssueDetail` mega-hook, controller classes, or N per-concern modules?**
+➡️ **N per-concept modules, mirroring the api layer.** A mega-hook is the current monolith minus JSX: same interface bloat, no locality (a Label change still touches the one file), no leverage. Controller classes (plain objects taking mutations as dependencies) would add a parallel shallow layer — their interface would nearly mirror the hook bodies they wrap, failing the deletion test. The app already knows the right decomposition: seventeen concepts, seventeen concept modules, sixteen hook files. The UI mirror is fifteen concern modules — fourteen for the concepts the detail surface actually renders, plus the Draft (Q4). A Label bug will live in exactly one file.
 
-❓ **Q2 — Where do the seam files live after this?**
-➡️ The seam moves to app scope: `api/issues/client.ts` → `src/apps/kb/src/api/client.ts`, `api/issues/runtime.ts` → `src/apps/kb/src/api/runtime.ts`. Paths named "issues" would mis-scope a seam that serves every concept — this is precisely the AI-navigability friction the review exists to remove. All imports update in one mechanical pass; typecheck proves completeness; no re-export shims (a shim is a pass-through that fails the deletion test).
+❓ **Q2 — How do surfaces get data without the 62-prop plumbing: parent fetches and threads props, or surfaces self-serve?**
+➡️ **Surfaces self-serve; the react-query cache is the coordination seam.** The plumbing exists only because one parent fetches everything and pushes data down. With react-query, any surface can bind the same per-concept hooks cheaply: identical query keys mean one cache entry, deduped fetches, shared invalidation. Two surfaces showing Assignees each call `useIssueAssignees(organisationId, issue.id)`; a mutation from either invalidates and refetches both. The plumbing is deleted, not moved. This is the load-bearing insight of the whole plan: **no data and no callback is ever threaded through a parent again.**
 
-❓ **Q3 — Does the binding layer move too?**
-➡️ Yes: `hooks/queries/issues/bindings.ts` → `hooks/queries/bindings.ts` (its test with it). Same reasoning; fifteen hook files import it (plus its own test), all typecheck-verified.
+❓ **Q3 — Where does shared command logic live when several surfaces need the same command (Assignee add exists in the inline row, the sidebar group, and the toolbar)?**
+➡️ **In per-concept hook modules — "Issue concern modules" — instantiated independently by each surface.** `useAssigneesConcern(issue, organisationId)` returns the concern's whole record: items, available options, the selected-id state, `add`/`remove` commands, pending flags. The command body is written once, in the concern module; each surface that needs it instantiates the hook (react-query dedupes the data; the commands are pure functions over mutations). The concern module is the deep module: small uniform interface — `(issue, organisationId)` — lots of behaviour behind it.
 
-❓ **Q4 — How does `KbTable` grow?**
-➡️ One union, extended by the 28 tables the twelve modules actually pass to `from()`: projects, project_members, project_tabs, cycles, modules, estimate_points, user_favorites, user_recent_visits, draft_issues, teams, team_members, feature_flags, app_permissions, roles, role_permissions, api_tokens, webhooks, webhook_logs, organisation_integrations, github_repositories, github_repository_syncs, github_comment_syncs, slack_project_syncs, project_deploy_boards, workflow_rules, workflow_rule_actions, intake_issues, and `my_permissions` (a kb-schema view — PostgREST serves views through the same `from()`, so it is a union member with a comment saying so). `organisations` and `organisation_member_app_seats` stay out of the union: the twelve modules only embed them, never `from()` them. The test adapter models embeds through its `RELATIONS` map, which already declares `organisation_members`' `organisation_member_app_seats` edge (and `profiles`/`organisation_members` are already routed through `PUBLIC_SCHEMA_TABLES`); the `organisation_members→organisations` edge joins `RELATIONS` in the phase that tests it (Q10). Table routing stays the adapter's only logic.
+❓ **Q4 — The six draft-form fields (title, priority, stateId, teamId, estimatePointId, description) render in two locations (main form and advanced panel) and submit together. Context, prop-threading, or immediate-mutate?**
+➡️ **An Issue draft concern: a context provider plus hook owning the six fields, `save()`, and `markComplete()`.** Draft inputs render wherever they visually belong and read/write via `useIssueDraft()`. Prop-threading them is the old disease at smaller scale; immediate-mutate is a behaviour change (today those fields commit only on "Save changes") — a product decision, out of scope. The `key={issue.id}` remount at both callers remains the reset mechanism; the draft state is initialised once per mount, exactly like today's `useState` initialisers, with no reset effects. `markComplete` moves here too (it mutates the Issue and syncs the draft `stateId`, :337).
 
-❓ **Q5 — How are the four wire gaps closed?**
-➡️ Wire-faithful additions, no redesign: `select(columns, opts?: { count?: 'exact'; head?: boolean })` with `count?: number | null` added to `KbResult`; `upsert(values, opts?: { onConflict?: string })`; `order(column, { ascending?, nullsFirst? })`; and a `functions.invoke<T>(name, { body })` member on `KbClient`. Nothing speculative: each is used by at least one migrating module today.
+❓ **Q5 — Does `issueDetailDerived.ts` stay as the central derivation?**
+➡️ **No — distribute it and delete it.** Keeping it central requires one place to hold all 18 inputs — which is the monolith's shape. Under self-service each concern derives its own available list in 2–3 lines (`Set` of linked ids + filter), and the three current-row finders move into their concerns. Its node test is replaced by per-concern tests that pin the same contracts — the `currentFavorite` finder's `name === 'issue' && issue_id === issue.id` rule explicitly. The deletion test flips from "earns keep" to "concentrates": its complexity reappears once per concern, behind that concern's interface.
 
-❓ **Q6 — What happens to soft delete?**
-➡️ One policy map replaces the scattered payloads: `SOFT_DELETE_STATUS: Partial<Record<KbTable, string | null>>` declares, per table, the status value written alongside `deleted_at` (`'deleted'` for the nine issue tables `softDelete` is called with today — issue_blockers, issue_subscribers, issue_mentions, issue_attachments, issue_votes, issue_links, issue_relations, issue_reactions, comment_reactions — plus user_favorites, draft_issues; `'disabled'` for webhooks, github_repositories, slack_project_syncs; null for every `deleted_at`-only table: issue_labels, issue_assignees, project_members, project_tabs, cycle_issues, module_issues, teams, team_members, project_deploy_boards). `softDelete` consults the map and **throws on a table it does not know** — a new soft-deleting table must be declared, not defaulted. Payloads stay byte-identical; the differences become documented data instead of silent drift. (Unifying them — e.g. making teams write `status:'deleted'` — is a product decision, out of scope; teams' `status` is a domain field, not a lifecycle column.) `deleteDraftIssue`'s `status:'published'` variant passes an explicit status override. Hard deletes (role_permissions) stay explicit `.delete()` calls.
+❓ **Q6 — Which concern modules exist?**
+➡️ Fifteen: fourteen concept concerns — **link-list concerns** (Cycles, Modules, Assignees, Mentions), **Labels** (a link-list plus the two-step create), **Subscription**, **Votes**, **Favorites**, **Reactions** (issue + comment, one module, two hooks), **Attachments**, **Blockers**, **Relations**, **External Links**, **Comments** (composer + submit) — plus the **Draft** (Q4). The toolbar's read of **Assignees** is the sidebar's concern re-instantiated, not a sixteenth module. Concepts with commands get concern modules; pure data reads (Activities, States-as-options via draft) are bound directly by the surface that renders them — a concern module whose implementation is one `useQuery` call would be a pass-through.
 
-❓ **Q7 — Where do query keys live, and what about raw literals?**
-➡️ Per-domain key modules `src/apps/kb/src/api/<domain>/kbKeys.ts` — the pattern `api/projects/kbKeys.ts` already set. Every inline factory moves out of its hook file into its domain module; the two factory-less hooks (analytics, permissions) get factories with byte-identical arrays. **The byte-identical rule has teeth:** `useRemoveTeamMember` invalidates the prefix literal `['open-kb','teams',org,'members']`, which sweeps every per-team members query — the nearest factory, `teamKeys.members(org)`, produces `[…,'members','all']`, which does **not**. Where a sweep literal exists, the domain gains a named sweep factory (e.g. `teamKeys.membersRoot(org)`) whose array equals today's literal exactly. Cross-domain invalidation stays explicit and named (teams' update/delete invalidating `projectKeys.all` becomes an import, exactly as the Issue concept already does at `concepts/issue.ts:9`).
+❓ **Q7 — The four link-list concerns are structurally identical (items, options, selected-id, add guard→mutate→reset→toast, remove, available-derivation, and four identical `SidebarLinkGroup` call sites). One generic factory or four explicit hooks?**
+➡️ **One factory plus four records — the house rhythm.** `bindQuery`/`bindMutation`, the concept modules, and the `invalidates` records are all factory-plus-record; this is the same move. The machinery (state, guards, available-derivation, reset policy, toasts) is written once in `useLinkListConcern(config)`; each concern is a record of data: its per-concept hooks, payload builders, id/label accessors, and noun strings. The four current bodies are literally parallel (`handleAddCycle`/`handleAddModule`/`handleAddAssignee`/`handleAddMention` differ only in the id field name and the toast noun), so the duplication is proven, not speculative. A fifth link-list concept later is a record, not a copy. Labels composes the same machinery plus its create form.
 
-❓ **Q8 — Do the hooks adopt the binding layer?**
-➡️ Mutations bind wholesale; queries bind only where both ids are real. All 49 mutations take one object input, so every one binds, including the two OAuth mutations (invalidates returns `[]`). `bindQuery` is stricter than key-factory assignability suggests: the bound hook is `(organisationId, id, enabled?)` and stays enabled only while both arguments are non-null — the shape `useIssueVotes` already has. The queries already called that way bind (useProject, useProjectMembers, useProjectTabs, useIssueCycleLinks, useIssueModuleLinks, useDraftIssues, useDraftIssue, useNotifications, useNotificationPreference, useFavorites, useRecentVisits, useProjectDeployBoards, useProjectWorkflowRules). The rest keep thin hand-written bodies that call `module.fetch` and source every key from the domain key module: one-argument queries (useTeams, useProjects, useProjectSummary, useAnalyticsSummary, useMyPermissions, and the settings lists — several of which take an `enabled` flag as their second parameter, not an id), optional-id queries with an 'all' variant (useTeamMembers, useCycles, useModules, useEstimatePoints, useCycleIssueLinks, useModuleIssueLinks), the `staleTime` queries (useMyPermissions, useAppPermissions), and the slug-keyed deploy-board reads — the same hybrid the Issue store itself uses (`issue.ts` hand-rolls its filtered list and its cache writes; `states.ts` hand-rolls its query because its `projectId` is optional). `bindQuery`/`bindMutation` are **not redesigned** in this slice.
+❓ **Q8 — Do the toggles (Subscription, Votes, Favorites, Reactions) get the same factory?**
+➡️ **No.** Each toggle is a three-line branch (`current ? remove(id) : add(payload)`) with divergent signatures (Favorites needs the personal-meta payload; Reactions take `(name, existingId)`; Comment Reactions take `(commentId, name, existingId)` and have no success toast). A shared abstraction's interface would be wider than each implementation — a shallow module. Four explicit tiny hooks, one per toggle concern (the reactions module exports its issue and comment hooks separately). The rule, applied consistently: abstract when the shared body is substantial (Q7: ~50 lines × 4), never when it is a guard clause.
 
-❓ **Q9 — What about the mutations that write the cache?**
-➡️ `setQueryData` stays in hook bodies (`useUpdateProject`'s detail write, `useSettings`' feature-flags write, `useDrafts`' update/publish writes), unchanged. Three of the four also invalidate through `module.invalidates`; the feature-flags write is its own refresh — it invalidates nothing today, so its `invalidates` returns `[]` — and the flagship Issue hooks do exactly this hybrid today. Widening `bindMutation` to carry cache writes is the residual of card 2, deliberately out of scope.
+❓ **Q9 — Where does the repeated try/catch/toast choreography live?**
+➡️ **One helper, `commands.ts`.** `runIssueCommand(promise, { success?, error })` runs the mutation, toasts success when given, maps the error (`error instanceof Error ? error.message : error`), and returns success as a boolean so callers reset selection state only on success (today's semantics: resets sit inside the `try`, after `mutateAsync`). Deleting it returns 27 copies — it passes the deletion test. Node-tested with `sonner` mocked. Toast message strings move **into the concern modules** as data ('Label added' lives with Labels) — a central message registry would be a shallow indirection.
 
-❓ **Q10 — What happens to the in-memory adapter?**
-➡️ It grows in two waves. **Mechanisms up front** (phase 0): count/head resolution (`count` on the result, `head` skips projection), `onConflict` matching against the existing `uniqueIndexes` seed, `nullsFirst` with Postgres defaults (nulls last ascending, first descending — the current adapter sorts null as `''`, a fidelity gap this fixes and pins with tests), `functions.invoke` and `rpc` served from seeded handler maps that throw loudly on undeclared names (matching the undeclared-embed discipline; today `rpc` silently returns `{data:null}` — nothing in the Issue store calls it, verified). **Relation edges per migrating phase**: each concept phase declares the embed edges its tests need (team_members→profiles, project_members→profiles, cycles→projects, workflow_rule_actions→states, organisation_members→organisations, and so on) beside the tests that exercise them, so no edge is speculative.
+❓ **Q10 — Three payload builders are hand-rolled twice or thrice today. Where do they go?**
+➡️ **Plain modules, node-tested, one home each:**
+- `richTextToPayload(value: RichTextEditorValue | null)` → `components/editor/richTextPayload.ts`, returning `{ description_json: value?.json ?? null, description_html: value?.html ?? null, description_text: value?.text ?? null }`; consumed by Draft.save and Comments.submit (non-null values pass through unchanged) and (final phase) `CreateIssueDialog`'s two sites (:86 create, :109 save-draft), whose `?? null` fallbacks are preserved exactly.
+- `buildIssuePersonalMeta(issue, identifier)` → `issue-detail/personalMeta.ts`; returns the shared `{title, description, status, route, identifier}` object; Favorites and the recent-visit effect spread it with `kind`/`projectId`/`issueId` — pinning today's parity between the two copies as a tested contract.
+- `isIssueComplete(issue)` → `lib/issueCompletion.ts` (the base rule: `completed_at ∨ state.group_key === 'completed'`, no name-substring heuristic — the detail surface never had one); the draft composes it with the draft-state variant. This is the first home for candidate 2's missing rule; the view-shaping module will adopt it from here.
 
-❓ **Q11 — What is the test strategy?**
-➡️ Replace, don't layer. Each migrated domain gets a concept test through its interface with `createKbTestClient`: fetch shaping (org scoping, live rows, ordering, embed projection, to-one normalization), mutations (payloads written, including the soft-delete map), and — new capability — **`invalidates` asserted as exact key arrays per mutation input**. Each key module gets a shape test (the `projectKeys.test.ts` pattern) pinning every array, sweeps included. `workflows.test.ts`'s hand-rolled `vi.mock('../../supabaseClient')` is deleted and replaced by seeded `rpc` handlers asserting call arguments. `teams.test.ts`'s mock (which exists only to make the module importable) dies with the import. Every existing green test must stay green — the issue concepts, the adapters, the contract parity, the key shapes.
+❓ **Q11 — How are concern modules tested, given no test today mocks the per-concept hook files?**
+➡️ **jsdom + `renderHook`-style tests with the per-concept hook files `vi.mock`ed.** A shared test util (`issue-detail/__tests__/issueDetailTestUtils.tsx`) provides a `QueryClientProvider` wrapper and stub factories for query hooks (`{ data }`) and mutation hooks (`{ mutateAsync: spy, isPending }`). Each concern test file mocks only the 2–4 per-concept hook files its concern consumes and asserts through the concern's interface: guards (empty selection → mutation not called), exact payloads, selection resets on success and preservation on failure, toggle branches (current row present → remove mutation with its id), the Labels two-step sequencing, and toast strings. This establishes the missing pattern once, in one util.
 
-❓ **Q12 — Which order do the twelve migrate in?**
-➡️ Pilot one, then batches sized by risk. Teams first: it is small (181 lines), and it exercises everything hard — embed edges, the soft-delete map's `deleted_at`-only case, a cross-domain invalidation, a prefix-sweep literal, and a hook file that collapses from 88 lines to ~25. Then the small batch (personal, permissions, analytics, notifications, organisations, deployBoards), then drafts/planning/workflows (RPC seeding lands here), then projects (upsert + head counts + cache write), settings last — it is the largest, and migrating it as one concept module is the groundwork the settings-driver candidate (card 6) will later split.
+❓ **Q12 — Why not test through `createKbTestClient` directly, the way concept modules do?**
+➡️ **The hooks layer hardwires `kbClient` at module scope** (`const labelsModule = createLabelsModule(kbClient)`), so a UI module cannot receive the in-memory adapter without either module-mocking or making the client injectable through the hooks layer. Client injection through hooks is the card-2 mechanism (arity, cache-write support) — plan-deferred, out of scope. `vi.mock` of per-concept hook files is the pragmatic seam today; the residual is recorded in §8.
 
-❓ **Q13 — Do input signatures change? Where do production module instances come from?**
-➡️ No signature changes: every `fetch`/`mutations` entry keeps today's input shape; call sites change mechanically from `fetchTeams(…)` to `teamsModule.fetch.all(…)`. Each hook file constructs its production instance, `const teamsModule = createTeamsModule(kbClient)` — the established pattern — and the one non-hook consumer (`OrganisationContext` → `fetchUserOpenKbOrganisations`) constructs its own. Pure helpers (`buildTeamSlug`, `buildTeamInsertPayload`, `buildProjectIdentifier`, `buildDeployBoardSlug`, `defaultProjectTabsForProject`) stay plain exports; they never touch the client. No global instances, no shims.
+❓ **Q13 — What about the shell and the surfaces themselves?**
+➡️ **One smoke test file for `IssueDetailContent`, both modes.** All per-concept hook modules stubbed via the util; asserts the toolbar, form sections, advanced panel, and feed render in `expanded` and `pane` (`hideToolbar`), and that the visit effect fires. Per-surface tests are deliberately not added: surfaces become thin maps from concern records to JSX, and their wiring is covered by the smoke test — no gold-plating.
 
-❓ **Q14 — Is this card 2 or card 6 in disguise?**
-➡️ Card 2's substance retires here: keys owned by key modules, invalidation policy as tested concept factories, zero raw literals. What survives of card 2 is mechanism only — widening `bindQuery`/`bindMutation` arity and adding cache-write support so every hook can be a one-liner — deliberately deferred (Q8/Q9). Card 6 (per-domain settings modules) is untouched: settings migrates as **one** concept module, 26 exports and all, reshaped only to cross the seam.
+❓ **Q14 — Do `IssuePropertiesSidebar` and `IssueConnectionsSection` survive?**
+➡️ **As thin compositions, same paths, interfaces collapsed.** Their filenames and `<details>` placement stay (only `IssueDetailContent` imports them); their internals are rewritten to instantiate the concern modules they render. The sidebar's interface drops from 62 props to `{issue, organisationId}`; connections from 26 to the same two. During the phased migration their interfaces shrink per phase; typecheck keeps every step honest.
+
+❓ **Q15 — Does issue-detail code keep importing hooks from the barrel (`hooks/queries/issues`)?**
+➡️ **No — per-concept hook files directly.** The barrel is `export *` ×16 plus the `issueKeys` re-export; `vi.mock` of it kills every concept at once, while `vi.mock('…/issues/labelLinks')` isolates one concern's seam. All imports inside `components/issues/**` switch to the per-concept files; the barrel stays for the rest of the app.
+
+❓ **Q16 — Which order do the concerns migrate in?**
+➡️ **Atoms first, then pilot the link-list factory with the least-entangled concept, then expand by surface, draft last-but-one, feed last.** Cycles first (two surfaces: sidebar group + Projects-section badges; no toolbar/main-flow presence), then Modules, Assignees, Mentions (Assignees introduces the multi-surface case), then Labels (the two-step), then the toggles and reactions (toolbar + sidebar + `ReactionBar`), then Attachments (two surfaces), then Blockers/Relations/Links (connections + dependencies row), then Draft + toolbar extraction, then Comments + the activity feed. Each phase lands green and shrinks the shell.
+
+❓ **Q17 — What is preserved byte-identically?**
+➡️ **Everything a user or the wire can observe.** Toast strings copied verbatim (including reaction toggles' *absence* of success toasts); payload shapes (guards identical, reset-on-success-only identical); DOM structure and classNames (no visual change, per the repo's layout rules nothing touches shared shells); one transient divergence is accepted and pinned: today a concept's pickers share one `useState`, so the assignee select in the form and in the sidebar display the same pending selection — under self-serve each surface owns its picker state and that cross-surface sync disappears, while committed behaviour is unchanged; the RichTextEditor contracts (uncontrolled: description editor takes `value={issue.description_json}` from the row while the draft state collects changes — init once, no round-trip; comment editor reset by key-bump); `markComplete`'s guard (no completed State configured → error toast, no mutation) and its `setStateId` sync; the no-op buttons (toolbar "Add assignee" plus at :776, Share, More) stay no-ops; the due-date row's immediate mutate (it stays in the shell as the one exempted direct `useUpdateIssue` binding; single-line immediate writes are exempt from the concern rule — a concern module for one `mutate` call would be a pass-through); `mode`/`hideToolbar`/`key` contracts unchanged, so neither caller file changes.
+
+❓ **Q18 — What happens to `CreateIssueDialog`?**
+➡️ **Final-phase adoption only:** import the canonical `issuePriorityOptions`, use `richTextToPayload` for its description payload. Its own state machine and draft flow are untouched (out of scope).
 
 ## 3. Target design
 
-### 3.1 The widened port (`src/apps/kb/src/api/client.ts`)
+### 3.1 The concern module, worked: Cycles (`issue-detail/concerns/`)
 
-Moved from `api/issues/client.ts`, header comment updated to "The kb data layer's client seam." Additions only:
-
-```ts
-export interface KbResult<T> {
-  data: T | null
-  error: KbError | null
-  count?: number | null                     // NEW — set by count:'exact' selects
-}
-
-export interface KbBuilder extends PromiseLike<KbResult<KbRow[]>> {
-  select(columns: string, opts?: { count?: 'exact'; head?: boolean }): KbBuilder   // opts NEW
-  order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }): KbBuilder  // nullsFirst NEW
-  // … rest unchanged
-}
-
-export interface KbTableBuilder extends KbBuilder {
-  upsert(values: KbRow | KbRow[], opts?: { onConflict?: string }): KbBuilder        // opts NEW
-  // insert/update/delete unchanged
-}
-
-export interface KbFunctions {
-  invoke<T = unknown>(name: string, args?: { body?: unknown }): Promise<{ data: T | null; error: KbError | null }>
-}
-
-export interface KbClient {
-  from(table: KbTable): KbTableBuilder
-  storage: { from(bucket: string): KbStorageBucket }
-  currentUser(): Promise<string | null>
-  rpc<T>(fn: string, args?: Record<string, unknown>): Promise<KbResult<T>>
-  functions: KbFunctions                     // NEW
-}
-```
-
-The `kbClient` adapter adds one line: `functions: { invoke: (name, args) => supabase.functions.invoke(name, args) }` (cast to the port shape, like every other member). `PUBLIC_SCHEMA_TABLES` is unchanged — `organisation_members` is already routed there, and no migrating module ever calls `from()` on a public-schema table it does not already cover.
-
-### 3.2 The shared policies (`src/apps/kb/src/api/runtime.ts`)
-
-Moved from `api/issues/runtime.ts`; the header comment becomes "Shared policies of the kb data layer — plus the Issue store's enrichment and journaling helpers." Everything else in the file is untouched except `softDelete`:
+The generic link-list machinery, one implementation, four records:
 
 ```ts
-// The soft-delete payload policy: which status value each table writes alongside
-// deleted_at. Byte-identical to what each module wrote before the migration —
-// the differences are declared data, not drift. A table absent from this map
-// cannot be soft-deleted through this policy; add it consciously.
-const SOFT_DELETE_STATUS: Partial<Record<KbTable, string | null>> = {
-  // Issue store soft-delete call sites (payloads pinned by the concept tests)
-  issue_blockers: 'deleted', issue_subscribers: 'deleted', issue_mentions: 'deleted',
-  issue_attachments: 'deleted', issue_votes: 'deleted', issue_links: 'deleted',
-  issue_relations: 'deleted', issue_reactions: 'deleted', comment_reactions: 'deleted',
-  issue_labels: null, issue_assignees: null,
-  // Sibling concepts (payloads preserved from the migrated modules)
-  user_favorites: 'deleted', draft_issues: 'deleted',
-  webhooks: 'disabled', github_repositories: 'disabled', slack_project_syncs: 'disabled',
-  // deleted_at-only tables are declared with null:
-  cycle_issues: null, module_issues: null, project_members: null, project_tabs: null,
-  teams: null, team_members: null, project_deploy_boards: null,
+// src/apps/kb/src/components/issues/issue-detail/concerns/linkListConcern.ts
+import { useState } from 'react'
+import type { Issue } from '../../../../types'
+import { runIssueCommand } from '../commands'
+
+export interface LinkListConfig<
+  Item, Option, AddInput, RemoveInput,
+> {
+  useItems: (organisationId: string, issueId: string) => { data: Item[] | undefined }
+  useOptions: (organisationId: string, projectId: string) => { data: Option[] | undefined }
+  useAdd: () => { mutateAsync: (input: AddInput) => Promise<unknown>; isPending: boolean }
+  useRemove: () => { mutateAsync: (input: RemoveInput) => Promise<unknown>; isPending: boolean }
+  linkedId: (item: Item) => string | null      // e.g. (link) => link.cycle_id
+  optionId: (option: Option) => string
+  itemLabel: (item: Item) => string            // e.g. (link) => link.cycle?.name ?? 'Unknown cycle'
+  optionLabel: (option: Option) => string
+  buildAddInput: (issue: Issue, organisationId: string, id: string) => AddInput
+  buildRemoveInput: (issue: Issue, organisationId: string, itemId: string) => RemoveInput
+  nouns: { added: string; removed: string; addFailed: string; removeFailed: string }
 }
 
-export const softDelete = async (
-  client: KbClient, table: KbTable, organisationId: string, id: string,
-  opts?: { statusOverride?: string },
-): Promise<void> => {
-  const status = opts?.statusOverride ?? SOFT_DELETE_STATUS[table]
-  if (status === undefined) throw new Error(`kb runtime: no soft-delete policy declared for table "${table}"`)
-  const payload: KbRow = status === null ? { deleted_at: new Date().toISOString() }
-    : { deleted_at: new Date().toISOString(), status }
-  const { error } = await client.from(table).update(payload).eq('organisation_id', organisationId).eq('id', id)
-  if (error) throw error
-}
-```
+export const useLinkListConcern = <Item, Option, AddInput, RemoveInput>(
+  issue: Issue,
+  organisationId: string,
+  config: LinkListConfig<Item, Option, AddInput, RemoveInput>,
+) => {
+  const items = config.useItems(organisationId, issue.id).data ?? []
+  const options = config.useOptions(organisationId, issue.project_id).data ?? []
+  const add = config.useAdd()
+  const remove = config.useRemove()
+  const [selectedId, setSelectedId] = useState('')
+  const linkedIds = new Set(items.map(config.linkedId).filter((id): id is string => Boolean(id)))
+  const available = options.filter((option) => !linkedIds.has(config.optionId(option)))
 
-(Verified against the call sites: `softDelete` is invoked today with exactly eleven tables — issue_blockers, issue_subscribers, issue_mentions, issue_assignees, issue_labels, issue_attachments, issue_votes, issue_links, issue_relations, issue_reactions, comment_reactions — and the concept tests pin every payload: assignees and labels write only `deleted_at`, the rest add `status:'deleted'`. No issue, issue_comment, or issue_activities soft delete exists anywhere in the store, so those tables stay out of the map — a future soft-deleting table throws until it is declared consciously.)
-
-### 3.3 A concept module, worked: teams (`src/apps/kb/src/api/teams.ts`)
-
-```ts
-import type { OpenKbTeam, OpenKbTeamInput, … } from '../types'
-import type { KbClient } from './client'
-import { liveRows, normalizeSingle, scoped, softDelete, unwrap } from './runtime'
-import { projectKeys } from './projects/kbKeys'
-import { teamKeys } from './teams/kbKeys'
-
-export const buildTeamSlug = (name: string) => …   // unchanged pure helper
-
-export const createTeamsModule = (client: KbClient) => {
-  const fetch = {
-    all: async (organisationId: string): Promise<OpenKbTeam[]> => {
-      const rows = await unwrap(liveRows(scoped(client.from('teams').select(TEAM_SELECT), organisationId))
-        .order('name', { ascending: true }))
-      return (rows ?? []) as OpenKbTeam[]
-    },
-    members: async (organisationId: string, teamId?: string | null) => { … },  // body unchanged, client instead of db
+  const addSelected = async () => {
+    if (!selectedId) return
+    const ok = await runIssueCommand(
+      add.mutateAsync(config.buildAddInput(issue, organisationId, selectedId)),
+      { success: config.nouns.added, error: config.nouns.addFailed },
+    )
+    if (ok) setSelectedId('')
   }
-  const mutations = {
-    create: async (input: OpenKbTeamInput): Promise<OpenKbTeam> => { … },
-    update: async (input: OpenKbTeamUpdateInput): Promise<OpenKbTeam> => { … },
-    delete: (input: { organisationId: string; teamId: string }) =>
-      softDelete(client, 'teams', input.organisationId, input.teamId),
-    addMember: async (input: OpenKbTeamMemberInput): Promise<OpenKbTeamMember> => { … },
-    removeMember: (input: OpenKbTeamMemberRemoveInput) =>
-      softDelete(client, 'team_members', input.organisationId, input.memberId),
-  }
-  const invalidates = {
-    create: (input: OpenKbTeamInput) => [teamKeys.all(input.organisation_id)],
-    update: (input: OpenKbTeamUpdateInput) => [teamKeys.all(input.organisation_id), projectKeys.all(input.organisation_id)],
-    delete: (input: { organisationId: string; teamId: string }) => [teamKeys.all(input.organisationId), projectKeys.all(input.organisationId)],
-    addMember: (input: OpenKbTeamMemberInput) => [teamKeys.members(input.organisation_id, input.team_id), teamKeys.members(input.organisation_id)],
-    removeMember: (input: OpenKbTeamMemberRemoveInput) => [teamKeys.membersRoot(input.organisationId)],  // the prefix sweep, preserved
-  }
-  return { fetch, mutations, invalidates }
+  const removeItem = (itemId: string) =>
+    runIssueCommand(
+      remove.mutateAsync(config.buildRemoveInput(issue, organisationId, itemId)),
+      { success: config.nouns.removed, error: config.nouns.removeFailed },
+    )
+
+  return { items, available, selectedId, setSelectedId, addSelected, removeItem, addPending: add.isPending, removePending: remove.isPending }
 }
 ```
 
-Note on `softDelete`'s fit across the twelve modules: ten of the twelve soft-delete sites match `organisation_id` + `id` and go straight through the helper — teams, team_members, project_members, cycle_issues, module_issues, user_favorites, draft_issues, webhooks, github_repositories, slack_project_syncs (today's `removeTeamMember` matches `organisation_id` + `id` too, via `memberId`). Two keep explicit updates because their match is project-scoped: `removeProjectTab` routes through `updateProjectTab` (organisation + project + id, selects the row back and throws when nothing matched) and `deleteProjectDeployBoard` filters by organisation + project + id. The rule is: **the map owns the payload; the module owns the match.**
-
-### 3.4 The key module (`src/apps/kb/src/api/teams/kbKeys.ts`)
+And the record — data, not code:
 
 ```ts
-// Moved from hooks/queries/useTeams.ts. Arrays are byte-identical to today's —
-// consumers (react-query caches) depend on these exact shapes.
-export const teamKeys = {
-  all: (organisationId: string | null) => ['open-kb', 'teams', organisationId] as const,
-  members: (organisationId: string | null, teamId?: string | null) =>
-    ['open-kb', 'teams', organisationId, 'members', teamId ?? 'all'] as const,
-  // The org-wide sweep prefix today's useRemoveTeamMember invalidates as a raw literal.
-  membersRoot: (organisationId: string | null) =>
-    ['open-kb', 'teams', organisationId, 'members'] as const,
-}
-```
-
-### 3.5 The hook after (`src/apps/kb/src/hooks/queries/useTeams.ts`)
-
-```ts
-import { useQuery } from '@tanstack/react-query'
-import { createTeamsModule } from '../../api/teams'
-import { kbClient } from '../../api/client'
-import { teamKeys } from '../../api/teams/kbKeys'
-import { bindMutation } from '../bindings'
-
-const teamsModule = createTeamsModule(kbClient)
-
-export const useTeams = (organisationId: string | null) =>
-  useQuery({
-    queryKey: teamKeys.all(organisationId),
-    queryFn: () => teamsModule.fetch.all(organisationId ?? ''),
-    enabled: Boolean(organisationId),
+// issue-detail/concerns/cycleLinksConcern.ts
+export const useCycleLinksConcern = (issue: Issue, organisationId: string) =>
+  useLinkListConcern(issue, organisationId, {
+    useItems: useIssueCycleLinks,
+    useOptions: useCycles,
+    useAdd: useAddIssueCycleLink,
+    useRemove: useRemoveIssueCycleLink,
+    linkedId: (link) => link.cycle_id,
+    optionId: (cycle) => cycle.id,
+    itemLabel: (link) => link.cycle?.name ?? 'Unknown cycle',
+    optionLabel: (cycle) => cycle.name,
+    buildAddInput: (issue, organisationId, cycleId) =>
+      ({ organisationId, projectId: issue.project_id, issueId: issue.id, cycleId }),
+    buildRemoveInput: (issue, organisationId, linkId) => ({ organisationId, linkId }),
+    nouns: { added: 'Cycle added', removed: 'Cycle removed', addFailed: 'Failed to add cycle', removeFailed: 'Failed to remove cycle' },
   })
-
-export const useTeamMembers = (organisationId: string | null, teamId?: string | null, enabled = true) =>
-  useQuery({
-    queryKey: teamKeys.members(organisationId, teamId),
-    queryFn: () => teamsModule.fetch.members(organisationId ?? '', teamId),
-    enabled: Boolean(enabled && organisationId),
-  })
-
-export const useCreateTeam = bindMutation(teamsModule, 'create')
-export const useUpdateTeam = bindMutation(teamsModule, 'update')
-export const useDeleteTeam = bindMutation(teamsModule, 'delete')
-export const useAddTeamMember = bindMutation(teamsModule, 'addMember')
-export const useRemoveTeamMember = bindMutation(teamsModule, 'removeMember')
 ```
 
-88 lines become ~25. The five mutations bind — each takes one object input. The two queries keep hand-rolled bodies because `bindQuery` demands a non-null second id: `useTeams` is called with one argument at every call site, and `useTeamMembers`'s optional `teamId` must keep fetching all members when it is null (the `states.ts` pattern). The same rule covers the rest of the eleven files: object-input fetchers (`fetchDraftIssues`, `fetchCycles`), slug-keyed deploy-board queries, one-argument settings/analytics/permissions queries, and `staleTime` queries keep thin hand-rolled `useQuery` bodies, and mutations that write the cache (`useUpdateProject`, `useSettings`' feature flags, `useDrafts`' update/publish) keep today's hand-rolled `onSuccess` with `module.invalidates` inlined — the `issue.ts` pattern.
+Every payload equals today's `handleAddCycle`/`handleRemoveCycle` byte-for-byte. The sidebar group becomes a 15-line composition reading this record; the shell's `selectedCycleId`, `handleAddCycle`, `handleRemoveCycle`, and the `availableCycles` plumbing are deleted. Modules, Assignees, Mentions follow as three more records; Assignees' record uses `useIssueAssignees` with `linkedId: (a) => a.profile_id` and options from `useOrganisationMemberProfiles` — whose second parameter is `enabled`, not a project id, so the Assignees and Mentions records wrap it (`useOptions: (organisationId) => useOrganisationMemberProfiles(organisationId)`) — and the record is instantiated by three surfaces (toolbar avatar, inline row, sidebar group).
 
-### 3.6 The in-memory adapter (`src/apps/kb/src/api/__tests__/kbTestClient.ts`)
+### 3.2 The draft concern (`issue-detail/draft.tsx`)
+
+```tsx
+const IssueDraftContext = createContext<IssueDraft | null>(null)
+
+export const IssueDraftProvider = ({ issue, organisationId, children }: {...}) => {
+  const [title, setTitle] = useState(issue.title)                    // init once per mount;
+  const [priority, setPriority] = useState<IssuePriority>(issue.priority)  // remount (key={issue.id})
+  const [stateId, setStateId] = useState(issue.state_id ?? '')       // remains the reset mechanism
+  const [teamId, setTeamId] = useState(issue.team_id ?? '')
+  const [estimatePointId, setEstimatePointId] = useState(issue.estimate_point_id ?? '')
+  const [description, setDescription] = useState<RichTextEditorValue>({
+    json: issue.description_json, html: issue.description_html ?? '', text: issue.description_text ?? '',
+  })
+  const { data: states = [] } = useIssueStates(organisationId, issue.project_id)
+  const updateIssue = useUpdateIssue()
+  const completedState = states.find((state) => state.group_key === 'completed') ?? null
+  const isComplete = isIssueComplete(issue) || Boolean(
+    stateId && states.find((state) => state.id === stateId)?.group_key === 'completed')
+
+  const save = () => {
+    if (!title.trim()) return
+    return runIssueCommand(
+      updateIssue.mutateAsync({
+        id: issue.id, organisation_id: organisationId, title, priority,
+        state_id: stateId || null, team_id: teamId || null, estimate_point_id: estimatePointId || null,
+        ...richTextToPayload(description),
+      }),
+      { success: 'Issue updated', error: 'Failed to update issue' },
+    )
+  }
+  const markComplete = async () => {
+    if (!completedState) { toast.error('No completed state is configured for this project'); return }
+    const ok = await runIssueCommand(
+      updateIssue.mutateAsync({ id: issue.id, organisation_id: organisationId, state_id: completedState.id }),
+      { success: 'Task marked complete', error: 'Failed to mark task complete' },
+    )
+    if (ok) setStateId(completedState.id)
+  }
+  const value = { title, setTitle, priority, setPriority, stateId, setStateId, teamId, setTeamId,
+    estimatePointId, setEstimatePointId, setDescription, states, save, markComplete, isComplete,
+    savePending: updateIssue.isPending, completePending: updateIssue.isPending }
+  return <IssueDraftContext.Provider value={value}>{children}</IssueDraftContext.Provider>
+}
+export const useIssueDraft = () => { const ctx = useContext(IssueDraftContext); if (!ctx) throw new Error(...); return ctx }
+```
+
+Consumers: the Title input, the Status row (State + Priority selects), the Team and Estimate selects in the advanced panel, the Description editor (`value={issue.description_json}` from the row, `onChange={setDescription}` — today's asymmetric control preserved), the "Save changes" button, and the toolbar's Mark-complete button.
+
+### 3.3 The command helper (`issue-detail/commands.ts`)
 
 ```ts
-export interface KbTestSeed {
-  tables?: Record<string, KbRow[]>
-  uniqueIndexes?: Record<string, string[][]>
-  currentUser?: string | null
-  failInsertsOn?: string[]
-  rpcHandlers?: Record<string, (args?: Record<string, unknown>) => KbResult<unknown>>   // NEW — undeclared name throws
-  functions?: Record<string, (args?: { body?: unknown }) => { data: unknown; error: KbError | null }>  // NEW — undeclared name throws
+import { toast } from 'sonner'
+
+export async function runIssueCommand(
+  task: Promise<unknown>,
+  messages: { success?: string; error: string },
+): Promise<boolean> {
+  try {
+    await task
+    if (messages.success) toast.success(messages.success)
+    return true
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : messages.error)
+    return false
+  }
 }
 ```
 
-Mechanism changes: `select` records count/head options (head skips projection and returns the filtered count); `upsert` matches on `onConflict` columns against `uniqueIndexes` (the seed's indexes are live-only, matching `team_members`' partial unique index — `project_members`' `UNIQUE (project_id, profile_id)` is a total constraint, so its upsert concept test must not seed soft-deleted duplicates the live-only matcher would miss); `order` honors `nullsFirst` and adopts Postgres null-ordering defaults (pinned by new adapter tests — the current null-as-`''` comparison is a known fidelity gap this closes); `rpc`/`functions` consult their seed maps and throw `kbTestClient: undeclared rpc "fn"` / `undeclared function "name"` on miss, matching the undeclared-embed discipline. Relation edges join `RELATIONS` in the phase that first needs them, with the concept tests that exercise them.
+Optional `success` exists because today's reaction toggles toast only on failure (:577, :602) — the plan pins that absence. Every guarded command in every concern goes through this helper; the 27 copies of the try/catch die.
 
-### 3.7 The recipe, repeated per domain
+### 3.4 The toggle concerns (`issue-detail/concerns/`)
 
-1. Create `api/<domain>/kbKeys.ts`; move the hook file's inline factories (byte-identical), add named sweep factories for raw literals, add a shape test.
-2. Convert `api/<domain>.ts` to `create<Domain>Module(client)`: bodies move unchanged; `db` → `client`; `scoped`/`liveRows`/`unwrap`/`normalizeSingle` replace the local copies; soft deletes route through the map; delete the local `normalizeSingle` and every `if (error) throw`.
-3. Build `invalidates` from today's hook `onSuccess` lists — exact arrays, sweeps via the new factories, cross-domain keys as imports.
-4. Thin the hook: bind what fits, hand-roll the rest (cache writes stay), construct the module with `kbClient`.
-5. Write the concept test through `createKbTestClient` (fetch shaping, payloads, invalidates arrays); declare the relation edges it needs.
-6. Run the focused suites, then the full gate (§5).
+Four explicit hooks, ~25 lines each (the reactions concern exports two — issue and comment — from one module). Shape (Votes, representative):
+
+```ts
+export const useVotesConcern = (issue: Issue, organisationId: string, profileId: string | null) => {
+  const { data: votes = [] } = useIssueVotes(organisationId, issue.id)
+  const voteForIssue = useVoteForIssue()
+  const removeIssueVote = useRemoveIssueVote()
+  const currentVote = votes.find((vote) => vote.profile_id === profileId)
+  const toggle = () => {
+    if (!profileId) return
+    if (currentVote) {
+      return runIssueCommand(
+        removeIssueVote.mutateAsync({ organisationId, issueId: issue.id, voteId: currentVote.id }),
+        { success: 'Vote removed', error: 'Failed to update vote' })
+    }
+    return runIssueCommand(
+      voteForIssue.mutateAsync({ organisationId, projectId: issue.project_id, issueId: issue.id, profileId }),
+      { success: 'Vote added', error: 'Failed to update vote' })
+  }
+  return { votes, currentVote, toggle, pending: voteForIssue.isPending || removeIssueVote.isPending }
+}
+```
+
+Subscription (Watch button + subscribers list), Favorites (Star button; `currentFavorite` via the `name === 'issue' && issue_id === issue.id` rule, pinned by test; add payload spreads `buildIssuePersonalMeta(issue, formatIssueKey(issue))`), Issue Reactions (`toggle(name, existingReactionId)`), Comment Reactions (`toggle(commentId, name, existingReactionId)`; feeds `commentReactions.filter((r) => r.comment_id === item.id)` today's per-comment filtering moves here as `forComment(commentId)`).
+
+### 3.5 The remaining concerns
+
+- **Labels** (`labelsConcern.ts`): composes the link-list record for Label links + `newLabelName`/`newLabelColor` + the two-step `createAndLink`: guard `newLabelName.trim()` → `createLabel.mutateAsync(...)` → `addLabelLink.mutateAsync({..., labelId: created.id})` → reset name only (today's :628–644 semantics, including the single 'Failed to create label' error message for both steps — pinned as-is; splitting the message is a behaviour change, out of scope).
+- **Attachments** (`attachmentsConcern.ts`): `selectedFile` + `fileInputKey` state, file-select handler, `uploadSelected` (guard, mutate, reset both, toast), `remove(attachmentId, storagePath)`. Two surfaces (main section, sidebar group) instantiate it.
+- **Blockers** (`blockersConcern.ts`): self-serves `useIssueBlockers` + `useIssues(organisationId, { project_id })` (for `availableBlockerIssues`: project issues minus self minus already-linked — today's `issueDetailDerived.ts:80` derivation), `selectedBlockerIssueId` state, add/remove.
+- **Relations** (`relationsConcern.ts`): as Blockers plus `relationType` state (available list depends on it — today's `issueDetailDerived.ts:81`).
+- **External Links** (`linksConcern.ts`): `linkTitle`/`linkUrl`/`linkType` state, add (guard `linkUrl.trim()`, reset all three, toast), remove.
+- **Comments** (`commentsConcern.ts`): `comment`/`commentEditorKey` state, submit (guard `comment?.text.trim()`, payload via `richTextToPayload`, reset comment + key-bump, toast), plus comments data; the activity feed composes it with `useIssueActivities` and the comment-reactions concern.
+
+### 3.6 The shell after (`IssueDetailContent.tsx`, target ≈ 300 lines)
+
+```tsx
+export const IssueDetailContent = ({ issue, organisationId, mode = 'expanded', onClose, onExpand, backHref, hideToolbar = false }) => {
+  const { user } = useAuth()
+  const profileId = user?.id ?? null
+  useRecordIssueVisit(issue, organisationId, profileId)   // tiny local hook; uses buildIssuePersonalMeta
+  return (
+    <IssueDraftProvider issue={issue} organisationId={organisationId}>
+      <div className={/* mode wrapper, byte-identical */}>
+        {hideToolbar ? null : <IssueDetailToolbar issue={issue} organisationId={organisationId} mode={mode} backHref={backHref} onClose={onClose} onExpand={onExpand} />}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {/* form: Title (draft), AssigneesRow, DueDateRow, StatusRow (draft), DependenciesRow */}
+          {/* ProjectsSection, Description (draft), ReactionBar (reactions concern) + Save (draft) */}
+          {/* Subtasks placeholder (verbatim), AttachmentsSection */}
+          {/* <details> advanced: IssuePropertiesSidebar / IssueConnectionsSection, now {issue, organisationId} */}
+        </div>
+        <IssueActivityFeed issue={issue} organisationId={organisationId} profileId={profileId} />
+      </div>
+    </IssueDraftProvider>
+  )
+}
+```
+
+One `useState` survives in the shell? None: the activity tab moves into the feed. The shell keeps only layout, section order, the visit effect, and the due-date row's exempted single-line immediate write (Q17) — the one concept hook the shell still binds directly, `useUpdateIssue`, for `{ id, organisation_id, target_date }`. `IssueDetailToolbar` (~120 lines) self-serves: draft (`markComplete`, `isComplete`, `completePending`), Votes and Favorites concerns, Assignees concern (primary avatar), the clipboard copy, and the mode buttons.
+
+### 3.7 The recipe, repeated per concern
+
+1. Write the concern module (`concerns/<x>Concern.ts`) importing per-concept hook files directly (never the barrel); commands via `runIssueCommand`; toasts copied verbatim from today's handlers.
+2. Rewrite the surface(s) that render the concept to instantiate the concern and drop the threaded props.
+3. Delete the corresponding `useState` fields and handlers from the shell and the props from `IssuePropertiesSidebar`/`IssueConnectionsSection` interfaces (transitional shrink; typecheck proves each step).
+4. Add the concern test (`__tests__/<x>Concern.test.tsx`): mock only the per-concept hook files this concern consumes; assert guards, payloads, resets, branches, toasts.
+5. Gate: `pnpm --dir src/apps/kb test && pnpm --dir src/apps/kb typecheck && pnpm --dir src/apps/kb lint`.
 
 ## 4. Files and expected edits
 
 | File | Change |
 |---|---|
-| `src/apps/kb/src/api/client.ts` | **New (move + extend).** From `api/issues/client.ts`: header reworded, `KbTable` + 28 members, select/order/upsert options, `KbResult.count`, `KbFunctions`, `functions` on the adapter; `PUBLIC_SCHEMA_TABLES` unchanged. Old file deleted. |
-| `src/apps/kb/src/api/runtime.ts` | **New (move + extend).** From `api/issues/runtime.ts`: header reworded, `SOFT_DELETE_STATUS` map, `softDelete` consults it (with status override), payload byte-identical for every existing call site. Old file deleted. |
-| `src/apps/kb/src/hooks/queries/bindings.ts` (+ `__tests__/bindings.test.tsx`) | **New (move).** From `hooks/queries/issues/bindings.ts`. No signature changes. Old files deleted. |
-| `api/issues/concepts/*.ts` (17), `api/issues/kbKeys.ts`, `api/__tests__/kbTestClient.ts`, `hooks/queries/issues/*.ts` (18, including `index.ts`), all their tests | Import-path updates only (concepts: `../client` → `../../client`, `../runtime` → `../../runtime`; hooks and tests: their `api/issues/client` imports become `api/client`; `./bindings` → `../bindings`). |
-| `api/teams.ts`, `api/teams/kbKeys.ts`, `hooks/queries/useTeams.ts` | Pilot conversion per §3.3–3.5. |
-| `api/personal.ts`, `api/notifications.ts`, `api/permissions.ts`, `api/analytics.ts`, `api/organisations.ts`, `api/deployBoards.ts` + their new `kbKeys.ts` + hooks | Recipe per domain. `organisations` adds the public-schema routing test; `deployBoards` seeds `functions` for the public-board fetch; `permissions` gets `permissionsKeys.all(org)` with today's literal array. |
-| `api/drafts.ts`, `api/planning.ts`, `api/workflows.ts` + `kbKeys.ts` + hooks | Recipe. `drafts` composes `createIssueModule(client)` internally for publish; `workflows` swaps its `vi.mock` test for seeded `rpcHandlers` (asserting `create_workflow_rule` / `update_workflow_rule` / `delete_workflow_rule` arguments) and keeps the malformed-row fail-fast test. |
-| `api/projects.ts`, `api/projects/kbKeys.ts` (exists), `hooks/queries/useProjects.ts` | Recipe; head counts and `onConflict` upsert cross the new seam; `useUpdateProject` keeps its hand-rolled detail cache write. |
-| `api/settings.ts`, `api/settings/kbKeys.ts`, `hooks/queries/useSettings.ts` | Recipe as **one** concept module, 26 entries; the permissions cross-invalidation imports `permissionsKeys`; OAuth entries get `invalidates: () => []`. |
-| `api/__tests__/<domain>.test.ts` (new per domain), `api/__tests__/<domain>Keys.test.ts` (new per domain) | Concept tests + key shape tests per §6. |
-| `api/__tests__/kbTestClient.test.ts` | Extended: count/head, onConflict, nullsFirst (incl. Postgres defaults), rpc/functions loud-miss. |
-| `api/__tests__/teams.test.ts`, `api/__tests__/workflows.test.ts` | `vi.mock` deleted; pure-helper tests keep; workflows re-tested through the adapter. |
-| `contexts/OrganisationContext.tsx` | Constructs `createOrganisationsModule(kbClient)`; no other non-hook consumer change. |
-| `CONTEXT.md` | Adds **Concept module** and **KbClient port**; amends the **Issue store** entry to name the widened seam. (These entries already exist in the current working tree; when phase 0 moves the port, update the `KbClient port` entry's "defined in" sentence to the new path.) |
+| `components/issues/issue-detail/IssueDetailContent.tsx` | Rewritten to §3.6: ~1172 → ~300 lines; binds only `useAuth`, the visit hook, and the due-date row's exempted `useUpdateIssue` (Q17); no other concept hooks, zero command handlers. |
+| `components/issues/IssuePropertiesSidebar.tsx` | Rewritten as thin composition of concern modules; 440 → ~150 lines; interface 62 props → `{issue, organisationId}`; `SidebarLinkGroup` stays (presentational). |
+| `components/issues/IssueConnectionsSection.tsx` | Rewritten as thin composition of Blockers/Relations/Links concerns; 205 → ~80 lines; interface 26 props → `{issue, organisationId}`. |
+| `components/issues/issue-detail/concerns/` (**new**) | `linkListConcern.ts` (factory), `cycleLinksConcern.ts`, `moduleLinksConcern.ts`, `assigneesConcern.ts`, `mentionsConcern.ts`, `labelsConcern.ts`, `subscriptionConcern.ts`, `votesConcern.ts`, `favoritesConcern.ts`, `reactionsConcern.ts` (issue + comment), `attachmentsConcern.ts`, `blockersConcern.ts`, `relationsConcern.ts`, `linksConcern.ts`, `commentsConcern.ts`. |
+| `components/issues/issue-detail/draft.tsx`, `commands.ts`, `personalMeta.ts` (**new**) | Draft provider (§3.2), `runIssueCommand` (§3.3), personal-meta builder (§10) — at the `issue-detail/` level, not under `concerns/`, matching §3.1's `../commands` import and the §10 paths. |
+| `components/issues/issue-detail/IssueDetailToolbar.tsx` (**new**) | Extracted toolbar per §3.6; self-serves draft/votes/favorites/assignees; mode buttons byte-identical. |
+| `components/issues/issue-detail/IssueActivityFeed.tsx` (**new**) | Extracted feed: tabs state, comments + activities render, composer (comments concern), per-comment ReactionBar. |
+| `components/editor/richTextPayload.ts` (**new**) + test | `richTextToPayload`; adopted by draft save, comments submit, `CreateIssueDialog` (final phase). |
+| `lib/issueCompletion.ts` (**new**) + test | `isIssueComplete` base predicate (candidate 2 adopts this home later). |
+| `components/issues/issue-detail/issueDetailDerived.ts` + `__tests__/issueDetailDerived.test.ts` | **Deleted** in the final phase: derivations distributed into their concerns (Q5); contracts re-pinned by concern tests (`currentFavorite` rule explicitly). |
+| `components/issues/issue-detail/__tests__/` (new files in the existing directory) | `issueDetailTestUtils.tsx` (QueryClient wrapper + hook stub factories), one test file per concern, `IssueDetailContent.test.tsx` smoke (both modes). |
+| `components/issues/CreateIssueDialog.tsx` | Phase 0: hook imports switch from the barrel to the per-concept files (mechanical, same as every `components/issues/**` file). Final phase: import the canonical `issuePriorityOptions`; use `richTextToPayload` at both rich-text sites (:86, :109). Nothing else. |
+| `CONTEXT.md` | Adds **Issue concern module** (landed with this plan); dangling `plan.md` references from the completed seam migration re-pointed at git history. |
 
-**Untouched:** `types/index.ts`, `lib/workflowContract.ts` and its cases, all migrations/RPCs/pgTAP, `supabaseClient.ts`, the Playwright fixtures and specs (they mock PostgREST at the network layer; the wire requests do not change), every other app, `src/packages/ui`.
+**Untouched:** `api/**` (all concept modules, `client.ts`, `runtime.ts`, `kbKeys` modules, `createKbTestClient`), `hooks/queries/**` (all per-concept hook files, `bindings.ts`, barrels), `types/index.ts`, both callers (`IssueDetailPage.tsx`, `ProjectIssueListTable.tsx` — the pane's props and `key` contract are unchanged), `RichTextEditor.tsx`, all DB migrations/RPCs/pgTAP, Playwright fixtures, `src/packages/ui`, every other app.
 
 ## 5. Implementation sequence
 
-Each phase ends green before the next starts: `pnpm --dir src/apps/kb test && pnpm --dir src/apps/kb typecheck && pnpm --dir src/apps/kb lint`.
+Each phase ends green: `pnpm --dir src/apps/kb test && pnpm --dir src/apps/kb typecheck && pnpm --dir src/apps/kb lint`.
 
-**Phase 0 — Move the seam, harden the port (no concept migrates yet).**
-1. Move the three files (client, runtime, bindings) and fix imports across the kb app; run the gate.
-2. Extend the port (Q5) and `KbTable` (Q4); adapter gains the mechanism set (Q10 wave one) with its own tests; `softDelete` map lands with issue payloads pinned by existing tests.
-3. Gate + `pnpm --dir src db:test` (database untouched, must stay green).
+**Phase 0 — atoms.** `commands.ts` (+test), `richTextPayload.ts` (+test), `personalMeta.ts` (+test), `lib/issueCompletion.ts` (+test), `__tests__/issueDetailTestUtils.tsx`. No surface changes yet. Switch `components/issues/**` imports off the hooks barrel onto per-concept files (typecheck-verified; enables per-concept `vi.mock`).
 
-**Phase 1 — Pilot: teams.** Recipe §3.7, end to end, including the membersRoot sweep and the cross-domain `projectKeys` invalidation. Review the diff against this plan before batching.
+**Phase 1 — pilot: Cycles.** `linkListConcern.ts` + `cycleLinksConcern.ts` per §3.1; sidebar Cycles group + Projects-section badges rewire; shell drops cycle state/handlers/plumbing; first concern test lands. Review the diff against §3.1 before batching.
 
-**Phase 2 — Small batch:** personal, permissions, analytics, notifications, organisations, deployBoards. One commit per domain.
+**Phase 2 — the other link-lists.** Modules, Assignees, Mentions records; sidebar groups + AssigneesRow + toolbar avatar rewire. One commit per record.
 
-**Phase 3 — Drafts, planning, workflows.** RPC seeding and the workflows test replacement land here.
+**Phase 3 — Labels.** Link-list composition + two-step create; sidebar Labels group rewire; sequencing test (create-then-link, link-failure message pinned).
 
-**Phase 4 — Projects.** Head counts, `onConflict`, the detail cache write, the tabs trio.
+**Phase 4 — toggles and reactions.** Subscription, Votes, Favorites (+personalMeta adoption in the visit effect), Issue Reactions, Comment Reactions; toolbar vote/favorite, sidebar watch/vote, both `ReactionBar`s rewire.
 
-**Phase 5 — Settings.** Internally in three steps with the gate between: (a) flags/roles/permissions/tokens, (b) webhooks + logs, (c) integrations, syncs, OAuth.
+**Phase 5 — Attachments.** Concern + main section + sidebar group rewire.
 
-**Final verification, narrow to broad:** full kb Vitest; typecheck; lint; `pnpm --dir src db:test`; then the regression run when local prerequisites allow: `pnpm --dir src exec playwright test --config=tests/tests/playwright.config.ts --project=kb-chromium`. No wire request, key array, or payload changed, so Playwright is regression only.
+**Phase 6 — connections trio.** Blockers, Relations, Links concerns; `IssueConnectionsSection` rewrite; inline Dependencies row rewire.
+
+**Phase 7 — Draft + toolbar.** `draft.tsx` context, `save`/`markComplete`, `IssueDetailToolbar` extraction; Title/Status/Team/Estimate/Description/Save surfaces rewire. The draft's six `useState` fields leave the shell.
+
+**Phase 8 — Comments + feed.** `commentsConcern.ts`, `IssueActivityFeed` extraction (composer + tabs move); the last `useState` fields (comment, commentEditorKey, activityTab) leave the shell.
+
+**Phase 9 — finish.** Delete `issueDetailDerived.ts` + its test (contract coverage now in concern tests); `CreateIssueDialog` adoption; shell smoke tests (expanded + pane + hideToolbar); `CONTEXT.md` already carries the term.
+
+**Final verification, narrow to broad:** full kb Vitest; typecheck; lint; then the regression run when local prerequisites allow: `pnpm --dir src exec playwright test --config=tests/tests/playwright.config.ts --project=kb-chromium`. No DOM, payload, key, or wire request changed, so Playwright is regression only. No DB or adapter change, so `db:test` is unaffected.
 
 ## 6. Test cases and observable contracts
 
-Per migrating domain, through the module's interface with `createKbTestClient`:
+**Node tests (the `projectIssueListLogic`/`boardDragUtils` rhythm):**
+- `commands.ts`: success toasts when given, absent when `success` is undefined (reactions pin), `Error.message` propagated, fallback string otherwise, `false` on failure, `true` on success.
+- `richTextToPayload`: maps `{json, html, text}` → `{description_json, description_html, description_text}`, and a `null` value to all-`null` fields (the contract four call sites relied on by convention: Draft.save, Comments.submit, and `CreateIssueDialog`'s create and save-draft `?? null` sites).
+- `personalMeta`: output equals today's favorite payload fields and today's visit payload fields for the same issue — the parity test the two copies never had.
+- `isIssueComplete`: `completed_at` set; `group_key === 'completed'`; neither; and draft-variant composition (`isIssueComplete(issue) || draftStateComplete`) reproduces today's :278 truth table.
 
-- **Fetch shaping.** Org scoping (another organisation's rows invisible), live rows (`deleted_at` filtered), ordering, embed projection (to-one normalization — `normalizeSingle` behavior asserted, not the helper), head counts where used.
-- **Mutation payloads.** The soft-delete map: teams delete writes `deleted_at` and leaves `status` untouched; webhooks delete writes `status:'disabled'`; favorites delete writes `status:'deleted'`; drafts publish writes `status:'published'`. Hard delete on role_permissions.
-- **Invalidates.** For every mutation: the factory's output equals today's `onSuccess` list exactly, per representative input — including `teamKeys.membersRoot` sweeps and the cross-domain `projectKeys.all` entries. This is the contract that was untestable before.
-- **Key shapes.** Every factory's array pinned; every sweep factory's array equal to the literal it replaces.
+**Concern tests (jsdom, per-concept hook files mocked via the util):**
+- *Guards:* `addSelected` with empty selection calls no mutation; `save` with blank title calls no mutation; `toggle` with null `profileId` calls no mutation; `markComplete` with no completed State toasts 'No completed state is configured for this project' and calls no mutation; `uploadSelected` with no selected file calls no mutation; link add with blank URL, label create with blank name, and comment submit with blank text each call no mutation.
+- *Payloads:* each `mutateAsync` receives today's exact object (cycle/module/assignee/mention add-remove, blocker, relation, link, label-link, two-step label, subscription/vote/favorite add/remove, reaction add/remove, comment, upload, remove-attachment, save's full `IssueUpdateInput`, markComplete's `{ id, organisation_id, state_id }`).
+- *Resets:* selection cleared on success, retained on failure; two-step resets `newLabelName` on success only; comment resets value and bumps the editor key on success only.
+- *Branches:* current subscriber/vote/favorite present → remove mutation with the row's id; absent → add mutation; reaction with `existingReactionId` → remove; without → add.
+- *Available derivation:* linked items filtered from options; blocker/relation lists exclude self and already-linked; relation list respects `relationType`; `currentFavorite` matches `name === 'issue' && issue_id === issue.id` (the moved `issueDetailDerived` contract), with the negatives pinned — favorites of another kind or another issue must not match.
 
-Worked example (teams): seed two organisations' teams, one deleted; assert `fetch.all` returns the live rows of the caller's organisation in name order; `fetch.members` embeds the member profile; `mutations.delete` soft-deletes via the map (status untouched — pins the policy); `invalidates.removeMember` returns `[['open-kb','teams',org,'members']]`; `invalidates.update` returns the team and project keys; the members insert conflicts against the schema's unique index (declared via `uniqueIndexes`).
+**Shell smoke tests:** both modes render toolbar/form/advanced/feed; `hideToolbar` suppresses the toolbar; pane mode keeps `mode="pane"` classes; visit effect fires once per mount.
 
-Workflows specifics: seeded `rpcHandlers` capture the arguments of the three write RPCs; `fetch.all` parses valid action rows and rejects the whole query on one malformed row (existing contract, now through the adapter); delete flows through `delete_workflow_rule` with the expected payload.
+**Existing green stays green:** every test outside `issueDetailDerived.test.ts` (which is replaced by the concern tests in phase 9).
 
 ## 7. Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
-| Invalidations or key shapes drift invisibly (typecheck cannot see cache keys) | Byte-identical rule + per-domain key shape tests + invalidates asserted as arrays; both prefix-sweep traps (`teamKeys.membersRoot`, and the projects-members literal `useRemoveProjectMember` invalidates) are called out and pinned. |
-| Adapter infidelity on new mechanisms (count, nullsFirst defaults, onConflict matching) | Mechanisms land in phase 0 with their own tests before any concept depends on them; loud errors on undeclared rpc/functions/embeds keep tests honest. |
-| Nulls-first default change alters existing issue-test expectations | Verified: every Issue concept orders by `created_at`, `sort_order`, `name`, or `role` — none nullable in any seed — so no existing expectation depends on null-as-`''`. Phase 0 still runs the full suite to prove it, and the Postgres-default behavior is pinned in `kbTestClient.test.ts`. |
-| `bindQuery` arity surprises (hooks called with different arg counts) | Only queries already called as `(organisationId, id)` with both required bind (Q8's verified list); one-arg, optional-id, `staleTime`, and `(org, enabled)` queries keep hand-rolled bodies with today's signatures, so no call site changes and none typechecks differently. |
-| Sequential `await` in `bindMutation` vs today's `Promise.all` | Refetch invalidations are idempotent; order is not observable to callers. Noted, accepted. |
-| Settings is 26 exports of churn in one phase | Three internal steps, gate between each; one concept module, no domain split (card 6 keeps its seam-crossing head start). |
-| A migrating module's behavior silently changes (select strings, error mapping) | Bodies move verbatim; `unwrap` throws the same `error` object; concept tests assert the shapes the hooks consumed before. |
-| Non-hook consumer breaks | Exactly one function consumer (`OrganisationContext`); the only other non-hook imports are the pure helpers Q13 keeps exported (`buildTeamSlug`, `buildProjectIdentifier`, `buildDeployBoardSlug`, `defaultProjectTabsForProject`); grep-verified (`src/tests` imports nothing from these modules). |
+| Behaviour drift in toasts, payloads, or guards during the move | Byte-identical rule (Q17): strings copied verbatim, including reaction toggles' absent success toasts and the toolbar's no-op buttons; every payload asserted per concern test (§6). |
+| Draft state resets wrongly on cache updates (it must init once per mount) | No reset effects: initialisers only, same as today's `useState`; the `key={issue.id}` remount at both callers stays the documented reset mechanism; smoke test covers remount. |
+| RichTextEditor's uncontrolled contract broken (description takes the row's value while collecting local state) | Reproduced verbatim in the draft concern (§3.2) with a comment; composer key-bump owned by the comments concern and pinned by its test. |
+| Two surfaces instantiating the same concern double-fetch or double-invalidate | Identical query keys dedupe to one cache entry; invalidation is idempotent refetch — react-query's contract; noted, accepted, exercised by the Assignees three-surface pilot. |
+| `vi.mock` of per-concept hook files goes stale as hook signatures evolve | The util's stub factories are typed against the hook files' exports, so signature drift fails typecheck; per-concern tests mock only the files their concern imports (barrel ban, Q15). |
+| Transitional phases leave the surface half-plumbed | Interfaces shrink monotonically per phase; each phase's gate includes the full existing suite; the plan's phase order is sized so no phase rewires more than one concern across more than three surfaces. |
+| `issueDetailDerived` deletion loses tested coverage | Its contracts are enumerated and re-pinned (§6: available filtering, the `currentFavorite` rule) before the module and its test are deleted in phase 9 — coverage moves, it does not drop. |
+| Visual regressions | No className or DOM-structure changes; Playwright kb project runs as regression at the end; nothing touches the shared shells (`AGENTS.md` layout rules unaffected). |
 
 ## 8. Out of scope
 
-- Redesigning `bindQuery`/`bindMutation` (arity generalization, cache-write support) — card 2's residual mechanism.
-- Splitting settings into per-domain modules — card 6.
-- Unifying soft-delete payloads across tables; changing any key array; any DB migration, RPC, or pgTAP change.
-- The Project view kit, the tab registry, issue-detail sections, the top-bar search hoist, the E2E fixture seam (cards 3, 4, 5, 7, 8).
-- Other apps, `src/packages/ui`, the Playwright fixtures.
+- The hooks layer in any way: `bindQuery`/`bindMutation` arity, cache-write support, client injection (card 2's residual — the reason concern tests use `vi.mock` today, Q12).
+- The Issue view-shaping module (candidate 2): `isIssueComplete` lands here as a shared predicate, but absorbing the five completion-rule copies across the project Board (`ProjectDetailPage.tsx:607`, with its negated twin at `:602`), the List filter (`projectIssueListLogic.ts:298`), the Tasks dashboard (`GlobalTasksPage.tsx:237`), the project Overview (`ProjectDetailPage.tsx:335`), and analytics (`analytics.ts:117`) — plus their name-heuristic cousins (`isProjectIssueComplete` in `projectIssueListLogic.ts:227`, `isIssueDone` in `CyclesView.tsx:55`) — is its own plan.
+- Settings vertical (candidate 4), CreateIssueDialog beyond the two helper adoptions, any DB/wire/api change, any visual or UX change, the Subtasks placeholder (stays static), other apps, `src/packages/ui`.
 
 ## 9. Definition of done
 
-1. No file under `src/apps/kb/src/api` imports `supabaseClient` except `api/client.ts`; all twelve modules are concept modules behind the port; hooks construct them with `kbClient`.
-2. Every query key in the app is produced by a `kbKeys` module — grep for `['open-kb'` finds hits only in `api/**/kbKeys.ts` (and `api/issues/kbKeys.ts`).
-3. Every mutation's invalidation comes from a tested `invalidates` factory; the four cache writes (`useUpdateProject`, feature flags, drafts ×2) are the only hand-rolled `onSuccess` bodies — three invalidate through `module.invalidates` alongside, and the feature-flags write is its own refresh (its `invalidates` returns `[]`).
-4. Soft-delete payloads byte-identical, declared once in `SOFT_DELETE_STATUS`; unknown tables throw.
-5. The in-memory adapter covers count/head, `onConflict`, `nullsFirst`, seeded `rpc` and `functions`, each with its own tests; the workflows `vi.mock` is gone.
-6. Each migrated domain has a concept test and a key shape test; every pre-existing test stays green.
-7. `CONTEXT.md` defines **Concept module** and **KbClient port**, and the Issue store entry names the widened seam.
-8. `pnpm --dir src/apps/kb test`, `typecheck`, `lint`, and `pnpm --dir src db:test` pass; the kb Playwright project passes when its local prerequisites are available.
+1. `IssueDetailContent.tsx` binds only `useAuth`, the visit hook, and the due-date row's exempted `useUpdateIssue` (Q17), and defines zero command handlers; it composes the draft provider, toolbar, sections, and feed (§3.6).
+2. Every concept with commands on the detail surface is served by a concern module — the fourteen concept concerns under `issue-detail/concerns/` plus the draft at `issue-detail/draft.tsx` (§3.2) — each tested through its interface; the four link-list concerns are records over the one factory.
+3. `IssuePropertiesSidebar` and `IssueConnectionsSection` take only `{issue, organisationId}`; no data or callback for a concept is threaded through a parent anywhere in `components/issues/**`.
+4. `runIssueCommand` is the only try/catch/toast body in the detail surface; grep for `toast.error(error instanceof Error` under `components/issues/issue-detail/**` finds one hit, `commands.ts` (`CreateIssueDialog` keeps its two, outside the detail surface, per Q18).
+5. `richTextToPayload`, `buildIssuePersonalMeta`, and `isIssueComplete` each have exactly one definition, one test file, and no remaining hand-rolled copies in the detail surface or `CreateIssueDialog`.
+6. `issueDetailDerived.ts` and its test are deleted, with their contracts re-pinned in concern tests.
+7. Toasts, payloads, guards, DOM, and both callers' contracts are byte-identical, Q17's single pinned picker-state exception aside; the kb Playwright project passes when local prerequisites are available.
+8. `CONTEXT.md` defines **Issue concern module**; every pre-existing test outside the deleted derived test stays green; `pnpm --dir src/apps/kb test`, `typecheck`, and `lint` pass.
