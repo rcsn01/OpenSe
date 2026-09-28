@@ -4,7 +4,6 @@ import { AtSign, Bell, Download, Paperclip, Plus, ThumbsUp, Trash2, X } from 'lu
 import type {
   EstimatePoint,
   Issue,
-  IssueAssignee,
   IssueAttachment,
   IssueLabel,
   IssueLabelLink,
@@ -19,6 +18,7 @@ import { formatLongDate } from '../../lib/dateFormatting'
 import { formatProfileName } from '../../lib/profileFormatting'
 import { useCycleLinksConcern } from './issue-detail/concerns/cycleLinksConcern'
 import { useModuleLinksConcern } from './issue-detail/concerns/moduleLinksConcern'
+import { useAssigneesConcern } from './issue-detail/concerns/assigneesConcern'
 
 export const IssuePropertiesSidebar = ({
   issue,
@@ -30,13 +30,10 @@ export const IssuePropertiesSidebar = ({
   estimatePointId,
   teams,
   teamId,
-  assignees,
   mentions,
   labelLinks,
-  availableAssignees,
   availableMentions,
   availableLabels,
-  selectedAssigneeId,
   selectedMentionId,
   selectedLabelId,
   newLabelColor,
@@ -60,13 +57,10 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile,
   onUploadAttachment,
   onRemoveAttachment,
-  onSelectedAssigneeIdChange,
   onSelectedMentionIdChange,
   onSelectedLabelIdChange,
   onNewLabelColorChange,
   onNewLabelNameChange,
-  onAddAssignee,
-  onRemoveAssignee,
   onAddMention,
   onRemoveMention,
   onAddLabel,
@@ -82,13 +76,10 @@ export const IssuePropertiesSidebar = ({
   estimatePointId: string
   teams: OpenKbTeam[]
   teamId: string
-  assignees: IssueAssignee[]
   mentions: IssueMention[]
   labelLinks: IssueLabelLink[]
-  availableAssignees: OrganisationMemberProfile[]
   availableMentions: OrganisationMemberProfile[]
   availableLabels: IssueLabel[]
-  selectedAssigneeId: string
   selectedMentionId: string
   selectedLabelId: string
   newLabelColor: string
@@ -112,13 +103,10 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile: (event: ChangeEvent<HTMLInputElement>) => void
   onUploadAttachment: (event: FormEvent<HTMLFormElement>) => void
   onRemoveAttachment: (attachmentId: string, storagePath?: string | null) => void
-  onSelectedAssigneeIdChange: (value: string) => void
   onSelectedMentionIdChange: (value: string) => void
   onSelectedLabelIdChange: (value: string) => void
   onNewLabelColorChange: (value: string) => void
   onNewLabelNameChange: (value: string) => void
-  onAddAssignee: () => void
-  onRemoveAssignee: (assigneeId: string) => void
   onAddMention: () => void
   onRemoveMention: (mentionId: string) => void
   onAddLabel: () => void
@@ -264,20 +252,7 @@ export const IssuePropertiesSidebar = ({
     </div>
     <CyclesSidebarGroup issue={issue} organisationId={organisationId} />
     <ModulesSidebarGroup issue={issue} organisationId={organisationId} />
-    <SidebarLinkGroup
-      title="Assignees"
-      emptyLabel="None"
-      selectedId={selectedAssigneeId}
-      addLabel={availableAssignees.length === 0 ? 'No members' : 'Add assignee'}
-      items={assignees.map((assignee) => ({ id: assignee.id, label: formatProfileName(assignee.profile) }))}
-      options={availableAssignees.map((member) => ({
-        value: member.profile_id,
-        label: formatProfileName(member.profile),
-      }))}
-      onSelectedIdChange={onSelectedAssigneeIdChange}
-      onAdd={onAddAssignee}
-      onRemove={onRemoveAssignee}
-    />
+    <AssigneesSidebarGroup issue={issue} organisationId={organisationId} />
     <SidebarLinkGroup
       title="Mentions"
       emptyLabel="None"
@@ -374,6 +349,24 @@ const ModulesSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisa
       onSelectedIdChange={modules.setSelectedId}
       onAdd={modules.addSelected}
       onRemove={modules.removeItem}
+    />
+  )
+}
+
+const AssigneesSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
+  const assignees = useAssigneesConcern(issue, organisationId)
+
+  return (
+    <SidebarLinkGroup
+      title="Assignees"
+      emptyLabel="None"
+      selectedId={assignees.selectedId}
+      addLabel={assignees.available.length === 0 ? 'No members' : 'Add assignee'}
+      items={assignees.labeledItems}
+      options={assignees.labeledOptions}
+      onSelectedIdChange={assignees.setSelectedId}
+      onAdd={assignees.addSelected}
+      onRemove={assignees.removeItem}
     />
   )
 }

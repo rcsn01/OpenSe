@@ -26,7 +26,6 @@ import { IssuePropertiesSidebar } from '../IssuePropertiesSidebar'
 import { ReactionBar } from '../IssueReactions'
 import { getProjectIssuePath, getProjectListPath } from '../../../lib/projectRoutes'
 import { useIssueActivities } from '../../../hooks/queries/issues/activities'
-import { useAddIssueAssignee, useIssueAssignees, useRemoveIssueAssignee } from '../../../hooks/queries/issues/assignees'
 import { useIssueAttachments, useRemoveIssueAttachment, useUploadIssueAttachment } from '../../../hooks/queries/issues/attachments'
 import { useAddIssueBlocker, useIssueBlockers, useRemoveIssueBlocker } from '../../../hooks/queries/issues/blockers'
 import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
@@ -54,6 +53,7 @@ import { formatProfileName } from '../../../lib/profileFormatting'
 import { deriveIssueDetailSelections } from './issueDetailDerived'
 import { useCycleLinksConcern } from './concerns/cycleLinksConcern'
 import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
+import { useAssigneesConcern } from './concerns/assigneesConcern'
 
 type IssueDetailMode = 'expanded' | 'pane'
 
@@ -116,7 +116,6 @@ export const IssueDetailContent = ({
   const { data: labels = [] } = useIssueLabels(organisationId, issue.project_id)
   const { data: labelLinks = [] } = useIssueLabelLinks(organisationId, issue.id)
   const { data: memberProfiles = [] } = useOrganisationMemberProfiles(organisationId)
-  const { data: assignees = [] } = useIssueAssignees(organisationId, issue.id)
   const { data: mentions = [] } = useIssueMentions(organisationId, issue.id)
   const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
   const { data: comments = [], isLoading: commentsLoading } = useIssueComments(organisationId, issue.id)
@@ -133,6 +132,7 @@ export const IssueDetailContent = ({
   const { data: favorites = [] } = useFavorites(organisationId, profileId)
   const cycleConcern = useCycleLinksConcern(issue, organisationId)
   const moduleConcern = useModuleLinksConcern(issue, organisationId)
+  const assigneeConcern = useAssigneesConcern(issue, organisationId)
   const updateIssue = useUpdateIssue()
   const createComment = useCreateIssueComment()
   const uploadAttachment = useUploadIssueAttachment()
@@ -157,8 +157,6 @@ export const IssueDetailContent = ({
   const createLabel = useCreateIssueLabel()
   const addLabelLink = useAddIssueLabelLink()
   const removeLabelLink = useRemoveIssueLabelLink()
-  const addAssignee = useAddIssueAssignee()
-  const removeAssignee = useRemoveIssueAssignee()
   const addMention = useAddIssueMention()
   const removeMention = useRemoveIssueMention()
   const [title, setTitle] = useState(issue.title)
@@ -176,7 +174,6 @@ export const IssueDetailContent = ({
   const [selectedLabelId, setSelectedLabelId] = useState('')
   const [newLabelName, setNewLabelName] = useState('')
   const [newLabelColor, setNewLabelColor] = useState('#64748b')
-  const [selectedAssigneeId, setSelectedAssigneeId] = useState('')
   const [selectedMentionId, setSelectedMentionId] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
@@ -194,7 +191,6 @@ export const IssueDetailContent = ({
   )
   const {
     availableLabels,
-    availableAssignees,
     availableMentions,
     availableBlockerIssues,
     availableRelationIssues,
@@ -207,7 +203,7 @@ export const IssueDetailContent = ({
       labels,
       labelLinks,
       memberProfiles,
-      assignees,
+      assignees: [],
       mentions,
       cycles: [],
       modules: [],
@@ -222,9 +218,9 @@ export const IssueDetailContent = ({
       favorites,
       profileId,
     }),
-    [assignees, blockers, favorites, issue, labelLinks, labels, memberProfiles, mentions, profileId, projectIssues, relationType, relations, subscribers, votes],
+    [blockers, favorites, issue, labelLinks, labels, memberProfiles, mentions, profileId, projectIssues, relationType, relations, subscribers, votes],
   )
-  const primaryAssignee = assignees[0]
+  const primaryAssignee = assigneeConcern.items[0]
   const completedState = useMemo(
     () => states.find((state) => state.group_key === 'completed') ?? null,
     [states],
@@ -607,32 +603,6 @@ export const IssueDetailContent = ({
     }
   }
 
-  const handleAddAssignee = async () => {
-    if (!selectedAssigneeId) return
-
-    try {
-      await addAssignee.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        profileId: selectedAssigneeId,
-      })
-      setSelectedAssigneeId('')
-      toast.success('Assignee added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add assignee')
-    }
-  }
-
-  const handleRemoveAssignee = async (assigneeId: string) => {
-    try {
-      await removeAssignee.mutateAsync({ organisationId, issueId: issue.id, assigneeId })
-      toast.success('Assignee removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove assignee')
-    }
-  }
-
   const handleAddMention = async () => {
     if (!selectedMentionId) return
 
@@ -734,27 +704,27 @@ export const IssueDetailContent = ({
           <div className="space-y-1">
             <IssueInlineRow label="Assignee">
               <div className="flex flex-wrap items-center gap-2">
-                {assignees.length === 0 ? (
+                {assigneeConcern.items.length === 0 ? (
                   <span className="text-[var(--color-muted-foreground)]">No assignee</span>
-                ) : assignees.map((assignee) => (
+                ) : assigneeConcern.items.map((assignee) => (
                   <span key={assignee.id} className="inline-flex items-center gap-2">
                     <IssueAvatar profile={assignee.profile} />
                     <span className="font-medium">{formatProfileName(assignee.profile)}</span>
-                    <button type="button" aria-label="Remove assignee" onClick={() => handleRemoveAssignee(assignee.id)} className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
+                    <button type="button" aria-label="Remove assignee" onClick={() => void assigneeConcern.removeItem(assignee.id)} className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
                       <X className="h-4 w-4" />
                     </button>
                   </span>
                 ))}
-                {availableAssignees.length > 0 ? (
+                {assigneeConcern.available.length > 0 ? (
                   <div className="flex max-w-xs items-center gap-2">
                     <Select
                       className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                      value={selectedAssigneeId}
-                      onChange={(event) => setSelectedAssigneeId(event.target.value)}
+                      value={assigneeConcern.selectedId}
+                      onChange={(event) => assigneeConcern.setSelectedId(event.target.value)}
                       placeholder="Add assignee"
-                      options={availableAssignees.map((member) => ({ value: member.profile_id, label: formatProfileName(member.profile) }))}
+                      options={assigneeConcern.labeledOptions}
                     />
-                    <Button type="button" size="icon" variant="outline" className="h-8 w-8" aria-label="Add assignee" onClick={handleAddAssignee} disabled={!selectedAssigneeId}>
+                    <Button type="button" size="icon" variant="outline" className="h-8 w-8" aria-label="Add assignee" onClick={() => void assigneeConcern.addSelected()} disabled={!assigneeConcern.selectedId}>
                       <Plus className="h-4 w-4" />
                     </Button>
                   </div>
@@ -921,13 +891,10 @@ export const IssueDetailContent = ({
                 estimatePointId={estimatePointId}
                 teams={teams}
                 teamId={teamId}
-                assignees={assignees}
                 mentions={mentions}
                 labelLinks={labelLinks}
-                availableAssignees={availableAssignees}
                 availableMentions={availableMentions}
                 availableLabels={availableLabels}
-                selectedAssigneeId={selectedAssigneeId}
                 selectedMentionId={selectedMentionId}
                 selectedLabelId={selectedLabelId}
                 newLabelColor={newLabelColor}
@@ -951,13 +918,10 @@ export const IssueDetailContent = ({
                 onAttachmentFile={handleAttachmentFile}
                 onUploadAttachment={handleUploadAttachment}
                 onRemoveAttachment={handleRemoveAttachment}
-                onSelectedAssigneeIdChange={setSelectedAssigneeId}
                 onSelectedMentionIdChange={setSelectedMentionId}
                 onSelectedLabelIdChange={setSelectedLabelId}
                 onNewLabelColorChange={setNewLabelColor}
                 onNewLabelNameChange={setNewLabelName}
-                onAddAssignee={handleAddAssignee}
-                onRemoveAssignee={handleRemoveAssignee}
                 onAddMention={handleAddMention}
                 onRemoveMention={handleRemoveMention}
                 onAddLabel={handleAddLabel}
