@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { fetchUserOpenKbOrganisations } from '../api/organisations'
+import { kbClient } from '../api/client'
+import { createOrganisationsModule } from '../api/organisations'
 import type { OrganisationOption } from '../types'
+
+const organisationsModule = createOrganisationsModule(kbClient)
 
 type OrganisationContextValue = {
   organisationId: string | null
@@ -33,7 +36,7 @@ export const OrganisationProvider = ({
     setIsLoading(true)
     setLoadError(null)
     try {
-      const options = await fetchUserOpenKbOrganisations(userId)
+      const options = await organisationsModule.fetch.userOpenKbOrganisations(userId)
       setOrganisations(options)
 
       const stored = localStorage.getItem(STORAGE_KEY)

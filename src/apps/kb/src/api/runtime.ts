@@ -66,7 +66,6 @@ export const unwrap = async <T>(promise: PromiseLike<KbResult<T>>): Promise<NonN
 }
 
 // Embedded to-one unwrap (`label:labels(...)` rows arrive as object or array).
-// The one shared copy — organisations.ts keeps its own until it migrates.
 export const normalizeSingle = <T,>(value: T | T[] | null | undefined): T | null => {
   if (!value) return null
   return Array.isArray(value) ? (value[0] ?? null) : value

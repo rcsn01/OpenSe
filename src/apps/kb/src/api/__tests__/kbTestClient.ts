@@ -47,6 +47,7 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
   },
   organisation_members: {
     profiles: { table: 'profiles', parent: 'user_id', child: 'id' },
+    organisations: { table: 'organisations', parent: 'org_id', child: 'id' },
     organisation_member_app_seats: {
       table: 'organisation_member_app_seats',
       parent: 'id',
