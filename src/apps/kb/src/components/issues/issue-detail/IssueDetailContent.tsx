@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ChangeEvent, FormEvent, ReactNode } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Input, Select, cn } from '@repo/ui'
 import {
@@ -26,7 +26,7 @@ import { IssuePropertiesSidebar } from '../IssuePropertiesSidebar'
 import { ReactionBar } from '../IssueReactions'
 import { getProjectIssuePath, getProjectListPath } from '../../../lib/projectRoutes'
 import { useIssueActivities } from '../../../hooks/queries/issues/activities'
-import { useIssueAttachments, useRemoveIssueAttachment, useUploadIssueAttachment } from '../../../hooks/queries/issues/attachments'
+import { useIssueAttachments } from '../../../hooks/queries/issues/attachments'
 import { useAddIssueBlocker, useIssueBlockers, useRemoveIssueBlocker } from '../../../hooks/queries/issues/blockers'
 import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
 import { useIssues, useUpdateIssue } from '../../../hooks/queries/issues/issue'
@@ -47,6 +47,7 @@ import { deriveIssueDetailSelections } from './issueDetailDerived'
 import { useCycleLinksConcern } from './concerns/cycleLinksConcern'
 import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
 import { useAssigneesConcern } from './concerns/assigneesConcern'
+import { useAttachmentsConcern } from './concerns/attachmentsConcern'
 import { useVotesConcern } from './concerns/votesConcern'
 import { useFavoritesConcern } from './concerns/favoritesConcern'
 import { useIssueReactionsConcern, useCommentReactionsConcern } from './concerns/reactionsConcern'
@@ -121,14 +122,13 @@ export const IssueDetailContent = ({
   const cycleConcern = useCycleLinksConcern(issue, organisationId)
   const moduleConcern = useModuleLinksConcern(issue, organisationId)
   const assigneeConcern = useAssigneesConcern(issue, organisationId)
+  const attachmentConcern = useAttachmentsConcern(issue, organisationId)
   const voteConcern = useVotesConcern(issue, organisationId, profileId)
   const favoriteConcern = useFavoritesConcern(issue, organisationId, profileId)
   const issueReactionConcern = useIssueReactionsConcern(issue, organisationId, profileId)
   const commentReactionConcern = useCommentReactionsConcern(issue, organisationId, profileId)
   const updateIssue = useUpdateIssue()
   const createComment = useCreateIssueComment()
-  const uploadAttachment = useUploadIssueAttachment()
-  const removeAttachment = useRemoveIssueAttachment()
   const addBlocker = useAddIssueBlocker()
   const removeBlocker = useRemoveIssueBlocker()
   const addRelation = useAddIssueRelation()
@@ -148,8 +148,6 @@ export const IssueDetailContent = ({
   })
   const [comment, setComment] = useState<RichTextEditorValue | null>(null)
   const [commentEditorKey, setCommentEditorKey] = useState(0)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [fileInputKey, setFileInputKey] = useState(0)
   const [selectedBlockerIssueId, setSelectedBlockerIssueId] = useState('')
   const [selectedRelationIssueId, setSelectedRelationIssueId] = useState('')
   const [relationType, setRelationType] = useState<IssueRelationType>('related')
@@ -284,44 +282,6 @@ export const IssueDetailContent = ({
       toast.success('Comment added')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to add comment')
-    }
-  }
-
-  const handleAttachmentFile = (event: ChangeEvent<HTMLInputElement>) => {
-    setSelectedFile(event.target.files?.[0] ?? null)
-  }
-
-  const handleUploadAttachment = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!selectedFile) return
-
-    await uploadSelectedAttachment()
-  }
-
-  const uploadSelectedAttachment = async () => {
-    if (!selectedFile) return
-
-    try {
-      await uploadAttachment.mutateAsync({
-        organisation_id: organisationId,
-        project_id: issue.project_id,
-        issue_id: issue.id,
-        file: selectedFile,
-      })
-      setSelectedFile(null)
-      setFileInputKey((current) => current + 1)
-      toast.success('Attachment uploaded')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to upload attachment')
-    }
-  }
-
-  const handleRemoveAttachment = async (attachmentId: string, storagePath?: string | null) => {
-    try {
-      await removeAttachment.mutateAsync({ organisationId, issueId: issue.id, attachmentId, storagePath })
-      toast.success('Attachment removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove attachment')
     }
   }
 
@@ -634,9 +594,9 @@ export const IssueDetailContent = ({
               <h2 className="text-base font-semibold">Attachments</h2>
               <label className="inline-flex cursor-pointer items-center text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]" aria-label="Choose attachment">
                 <Plus className="h-4 w-4" />
-                <input key={fileInputKey} type="file" className="sr-only" onChange={handleAttachmentFile} />
+                <input key={attachmentConcern.fileInputKey} type="file" className="sr-only" onChange={attachmentConcern.handleFileChange} />
               </label>
-              {selectedFile ? <Button type="button" size="sm" variant="outline" onClick={() => void uploadSelectedAttachment()} loading={uploadAttachment.isPending}>Upload</Button> : null}
+              {attachmentConcern.selectedFile ? <Button type="button" size="sm" variant="outline" onClick={() => void attachmentConcern.uploadSelected()} loading={attachmentConcern.uploadPending}>Upload</Button> : null}
             </div>
             {attachmentsLoading ? (
               <p className="text-sm text-[var(--color-muted-foreground)]">Loading attachments...</p>
@@ -650,7 +610,7 @@ export const IssueDetailContent = ({
                     <div className="flex shrink-0 items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
                       <span>{attachment.metadata.size ? `${Math.ceil(attachment.metadata.size / 1024)} KB` : ''}</span>
                       {attachment.signed_url ? <a href={attachment.signed_url} target="_blank" rel="noreferrer" aria-label="Open attachment"><ExternalLink className="h-4 w-4" /></a> : null}
-                      <button type="button" aria-label="Remove attachment" onClick={() => handleRemoveAttachment(attachment.id, attachment.metadata.storage_path)}><X className="h-4 w-4" /></button>
+                      <button type="button" aria-label="Remove attachment" onClick={() => void attachmentConcern.remove(attachment.id, attachment.metadata.storage_path)}><X className="h-4 w-4" /></button>
                     </div>
                   </div>
                 ))}
@@ -670,15 +630,8 @@ export const IssueDetailContent = ({
                 estimatePointId={estimatePointId}
                 teams={teams}
                 teamId={teamId}
-                fileInputKey={fileInputKey}
-                selectedFile={selectedFile}
-                uploadPending={uploadAttachment.isPending}
-                removeAttachmentPending={removeAttachment.isPending}
                 onEstimatePointIdChange={setEstimatePointId}
                 onTeamIdChange={setTeamId}
-                onAttachmentFile={handleAttachmentFile}
-                onUploadAttachment={handleUploadAttachment}
-                onRemoveAttachment={handleRemoveAttachment}
               />
               <IssueConnectionsSection
                 blockers={blockers}

@@ -1,4 +1,4 @@
-import type { ChangeEvent, FormEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useAuth } from '@repo/shared/auth/context'
 import { Badge, Button, Input, Select } from '@repo/ui'
 import { AtSign, Bell, Download, Paperclip, Plus, ThumbsUp, Trash2, X } from 'lucide-react'
@@ -18,6 +18,7 @@ import { useMentionsConcern } from './issue-detail/concerns/mentionsConcern'
 import { useLabelsConcern } from './issue-detail/concerns/labelsConcern'
 import { useSubscriptionConcern } from './issue-detail/concerns/subscriptionConcern'
 import { useVotesConcern } from './issue-detail/concerns/votesConcern'
+import { useAttachmentsConcern } from './issue-detail/concerns/attachmentsConcern'
 
 type IssuePropertiesSidebarProps = {
   issue: Issue
@@ -28,15 +29,8 @@ type IssuePropertiesSidebarProps = {
   estimatePointId: string
   teams: OpenKbTeam[]
   teamId: string
-  fileInputKey: number
-  selectedFile: File | null
-  uploadPending: boolean
-  removeAttachmentPending: boolean
   onEstimatePointIdChange: (value: string) => void
   onTeamIdChange: (value: string) => void
-  onAttachmentFile: (event: ChangeEvent<HTMLInputElement>) => void
-  onUploadAttachment: (event: FormEvent<HTMLFormElement>) => void
-  onRemoveAttachment: (attachmentId: string, storagePath?: string | null) => void
 }
 
 export const IssuePropertiesSidebar = (props: IssuePropertiesSidebarProps) => {
@@ -44,6 +38,7 @@ export const IssuePropertiesSidebar = (props: IssuePropertiesSidebarProps) => {
   const profileId = user?.id ?? null
   const subscription = useSubscriptionConcern(props.issue, props.organisationId, profileId)
   const voteConcern = useVotesConcern(props.issue, props.organisationId, profileId)
+  const attachmentConcern = useAttachmentsConcern(props.issue, props.organisationId)
 
   return (
     <IssuePropertiesSidebarContent
@@ -51,6 +46,7 @@ export const IssuePropertiesSidebar = (props: IssuePropertiesSidebarProps) => {
       profileId={profileId}
       subscription={subscription}
       voteConcern={voteConcern}
+      attachmentConcern={attachmentConcern}
     />
   )
 }
@@ -64,22 +60,17 @@ const IssuePropertiesSidebarContent = ({
   estimatePointId,
   teams,
   teamId,
-  fileInputKey,
-  selectedFile,
-  uploadPending,
-  removeAttachmentPending,
   onEstimatePointIdChange,
   onTeamIdChange,
-  onAttachmentFile,
-  onUploadAttachment,
-  onRemoveAttachment,
   profileId,
   subscription,
   voteConcern,
+  attachmentConcern,
 }: IssuePropertiesSidebarProps & {
   profileId: string | null
   subscription: ReturnType<typeof useSubscriptionConcern>
   voteConcern: ReturnType<typeof useVotesConcern>
+  attachmentConcern: ReturnType<typeof useAttachmentsConcern>
 }) => (
   <aside className="space-y-5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm">
     <div className="grid grid-cols-2 gap-2">
@@ -148,15 +139,15 @@ const IssuePropertiesSidebarContent = ({
         <p className="text-xs font-medium uppercase text-[var(--color-muted-foreground)]">Attachments</p>
         <Badge variant="neutral">{attachments.length}</Badge>
       </div>
-      <form onSubmit={onUploadAttachment} className="space-y-2">
+      <form onSubmit={(event) => { event.preventDefault(); void attachmentConcern.uploadSelected() }} className="space-y-2">
         <Input
-          key={fileInputKey}
+          key={attachmentConcern.fileInputKey}
           type="file"
           aria-label="Issue attachment"
           className="border border-[var(--color-border)] bg-[var(--color-background)] text-xs"
-          onChange={onAttachmentFile}
+          onChange={attachmentConcern.handleFileChange}
         />
-        <Button type="submit" variant="outline" className="w-full" disabled={!selectedFile} loading={uploadPending}>
+        <Button type="submit" variant="outline" className="w-full" disabled={!attachmentConcern.selectedFile} loading={attachmentConcern.uploadPending}>
           <Paperclip className="h-4 w-4" />
           Upload
         </Button>
@@ -192,8 +183,8 @@ const IssuePropertiesSidebarContent = ({
                   size="icon"
                   variant="ghost"
                   aria-label="Remove attachment"
-                  onClick={() => onRemoveAttachment(attachment.id, attachment.metadata.storage_path)}
-                  disabled={removeAttachmentPending}
+                  onClick={() => void attachmentConcern.remove(attachment.id, attachment.metadata.storage_path)}
+                  disabled={attachmentConcern.removePending}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
