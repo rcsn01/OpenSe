@@ -75,6 +75,12 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
   workflow_rules: {
     state: { table: 'states', parent: 'state_id', child: 'id' },
   },
+  roles: {
+    role_permissions: { table: 'role_permissions', parent: 'id', child: 'role_id', many: true },
+  },
+  webhook_logs: {
+    webhook: { table: 'webhooks', parent: 'webhook_id', child: 'id' },
+  },
   organisation_members: {
     profiles: { table: 'profiles', parent: 'user_id', child: 'id' },
     organisations: { table: 'organisations', parent: 'org_id', child: 'id' },
