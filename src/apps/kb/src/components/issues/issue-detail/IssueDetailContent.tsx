@@ -1,25 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import { useEffect, useMemo } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Input, Select, cn } from '@repo/ui'
 import {
   CalendarDays,
   Circle,
   ExternalLink,
-  MessageSquare,
   Plus,
   X,
 } from 'lucide-react'
 import { useAuth } from '@repo/shared/auth/context'
-import { toast } from 'sonner'
-import { RichTextEditor, type RichTextEditorValue } from '../../editor'
+import { RichTextEditor } from '../../editor'
 import { IssueConnectionsSection } from '../IssueConnectionsSection'
 import { IssuePropertiesSidebar } from '../IssuePropertiesSidebar'
 import { ReactionBar } from '../IssueReactions'
 import { getProjectIssuePath } from '../../../lib/projectRoutes'
-import { useIssueActivities } from '../../../hooks/queries/issues/activities'
 import { useIssueAttachments } from '../../../hooks/queries/issues/attachments'
-import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
 import { useUpdateIssue } from '../../../hooks/queries/issues/issue'
 import { useRecordRecentVisitOnce } from '../../../hooks/queries/usePersonal'
 import type { Issue } from '../../../types'
@@ -34,9 +30,10 @@ import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
 import { useAssigneesConcern } from './concerns/assigneesConcern'
 import { useBlockersConcern } from './concerns/blockersConcern'
 import { useAttachmentsConcern } from './concerns/attachmentsConcern'
-import { useIssueReactionsConcern, useCommentReactionsConcern } from './concerns/reactionsConcern'
+import { useIssueReactionsConcern } from './concerns/reactionsConcern'
 import { buildIssuePersonalMeta } from './personalMeta'
 import { IssueDetailToolbar } from './IssueDetailToolbar'
+import { IssueActivityFeed } from './IssueActivityFeed'
 import { IssueDetailAvatar } from './IssueDetailAvatar'
 import { IssueDraftProvider, useIssueDraft } from './draft'
 
@@ -83,22 +80,15 @@ const IssueDetailContentBody = ({
   const { user } = useAuth()
   const profileId = user?.id ?? null
   const draft = useIssueDraft()
-  const { data: comments = [], isLoading: commentsLoading } = useIssueComments(organisationId, issue.id)
   const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
-  const { data: activities = [], isLoading: activitiesLoading } = useIssueActivities(organisationId, issue.id)
   const cycleConcern = useCycleLinksConcern(issue, organisationId)
   const moduleConcern = useModuleLinksConcern(issue, organisationId)
   const assigneeConcern = useAssigneesConcern(issue, organisationId)
   const attachmentConcern = useAttachmentsConcern(issue, organisationId)
   const issueReactionConcern = useIssueReactionsConcern(issue, organisationId, profileId)
-  const commentReactionConcern = useCommentReactionsConcern(issue, organisationId, profileId)
   const blockersConcern = useBlockersConcern(issue, organisationId)
   const updateIssue = useUpdateIssue()
-  const createComment = useCreateIssueComment()
   const recordRecentVisitOnce = useRecordRecentVisitOnce()
-  const [comment, setComment] = useState<RichTextEditorValue | null>(null)
-  const [commentEditorKey, setCommentEditorKey] = useState(0)
-  const [activityTab, setActivityTab] = useState<'comments' | 'activity'>('comments')
 
   const issueKey = useMemo(
     () => formatIssueKey(issue),
@@ -133,27 +123,6 @@ const IssueDetailContentBody = ({
     profileId,
     recordRecentVisitOnce,
   ])
-
-  const handleComment = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!comment?.text.trim()) return
-
-    try {
-      await createComment.mutateAsync({
-        organisation_id: organisationId,
-        project_id: issue.project_id,
-        issue_id: issue.id,
-        description_json: comment.json,
-        description_html: comment.html,
-        description_text: comment.text,
-      })
-      setComment(null)
-      setCommentEditorKey((current) => current + 1)
-      toast.success('Comment added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add comment')
-    }
-  }
 
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col bg-[var(--color-background)] text-[var(--color-foreground)]', mode === 'pane' ? 'h-full' : 'mx-auto h-full w-full max-w-[calc(100vw-4rem)] rounded-[var(--radius-md)] border border-[var(--color-border)] shadow-[var(--shadow-sm)]')}>
@@ -376,67 +345,7 @@ const IssueDetailContentBody = ({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-muted)]/40">
-        <div className={cn('mx-auto w-full px-6 py-4', mode === 'pane' ? 'max-w-none' : 'max-w-[82rem]')}>
-          <div className="mb-3 flex items-center justify-between border-b border-[var(--color-border)]">
-            <div className="flex items-center gap-6">
-              <button type="button" onClick={() => setActivityTab('comments')} className={cn('border-b-2 px-0 pb-2 text-sm font-semibold', activityTab === 'comments' ? 'border-[var(--color-foreground)] text-[var(--color-foreground)]' : 'border-transparent text-[var(--color-muted-foreground)]')}>
-                Comments
-              </button>
-              <button type="button" onClick={() => setActivityTab('activity')} className={cn('border-b-2 px-0 pb-2 text-sm font-semibold', activityTab === 'activity' ? 'border-[var(--color-foreground)] text-[var(--color-foreground)]' : 'border-transparent text-[var(--color-muted-foreground)]')}>
-                All activity
-              </button>
-            </div>
-            <span className="text-xs font-medium text-[var(--color-muted-foreground)]">Oldest</span>
-          </div>
-
-          {activityTab === 'comments' ? (
-            <div className="space-y-3">
-              {commentsLoading ? <p className="text-sm text-[var(--color-muted-foreground)]">Loading comments...</p> : null}
-              {!commentsLoading && comments.length === 0 ? <p className="text-sm text-[var(--color-muted-foreground)]">No comments yet.</p> : null}
-              {comments.map((item) => (
-                <article key={item.id} className="space-y-2 text-sm">
-                  <div className="text-xs text-[var(--color-muted-foreground)]">{formatShortDate(item.created_at.slice(0, 10))}</div>
-                  <RichTextEditor value={item.description_json} readOnly />
-                  <ReactionBar
-                    reactions={commentReactionConcern.forComment(item.id)}
-                    currentProfileId={profileId}
-                    disabled={!profileId}
-                    pending={commentReactionConcern.pending}
-                    onToggle={(name, existingReactionId) => void commentReactionConcern.toggle(item.id, name, existingReactionId)}
-                  />
-                </article>
-              ))}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {activitiesLoading ? <p className="text-sm text-[var(--color-muted-foreground)]">Loading activity...</p> : null}
-              {!activitiesLoading && activities.length === 0 ? <p className="text-sm text-[var(--color-muted-foreground)]">No activity yet.</p> : null}
-              {activities.map((activityItem) => (
-                <article key={activityItem.id} className="flex items-center gap-3 text-sm">
-                  <IssueDetailAvatar profile={activityItem.actor_profile} />
-                  <span className="font-medium">{formatProfileName(activityItem.actor_profile)}</span>
-                  <span className="text-[var(--color-muted-foreground)]">{activityItem.title ?? activityItem.name ?? 'updated this task'}</span>
-                  <span className="text-xs text-[var(--color-muted-foreground)]">{formatShortDate(activityItem.created_at.slice(0, 10))}</span>
-                </article>
-              ))}
-            </div>
-          )}
-
-          <form onSubmit={handleComment} className="mt-4 grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
-            <IssueDetailAvatar profile={user ? { full_name: null, username: null, email: user.email ?? null } : null} />
-            <div className="space-y-2">
-              <RichTextEditor key={commentEditorKey} placeholder="Add a comment" onChange={(value) => setComment(value)} />
-              <div className="flex justify-end">
-                <Button type="submit" size="sm" loading={createComment.isPending}>
-                  <MessageSquare className="h-4 w-4" />
-                  Add comment
-                </Button>
-              </div>
-            </div>
-          </form>
-        </div>
-      </div>
+      <IssueActivityFeed issue={issue} organisationId={organisationId} profileId={profileId} mode={mode} />
     </div>
   )
 }
