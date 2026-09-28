@@ -11,15 +11,14 @@ import type {
   IssueMention,
   IssueSubscriber,
   IssueVote,
-  ModuleIssueLink,
   OpenKbTeam,
   OrganisationMemberProfile,
-  ProjectModule,
 } from '../../types'
 import { formatFileSize } from '../../lib/fileFormatting'
 import { formatLongDate } from '../../lib/dateFormatting'
 import { formatProfileName } from '../../lib/profileFormatting'
 import { useCycleLinksConcern } from './issue-detail/concerns/cycleLinksConcern'
+import { useModuleLinksConcern } from './issue-detail/concerns/moduleLinksConcern'
 
 export const IssuePropertiesSidebar = ({
   issue,
@@ -31,15 +30,12 @@ export const IssuePropertiesSidebar = ({
   estimatePointId,
   teams,
   teamId,
-  moduleLinks,
   assignees,
   mentions,
   labelLinks,
-  availableModules,
   availableAssignees,
   availableMentions,
   availableLabels,
-  selectedModuleId,
   selectedAssigneeId,
   selectedMentionId,
   selectedLabelId,
@@ -64,14 +60,11 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile,
   onUploadAttachment,
   onRemoveAttachment,
-  onSelectedModuleIdChange,
   onSelectedAssigneeIdChange,
   onSelectedMentionIdChange,
   onSelectedLabelIdChange,
   onNewLabelColorChange,
   onNewLabelNameChange,
-  onAddModule,
-  onRemoveModule,
   onAddAssignee,
   onRemoveAssignee,
   onAddMention,
@@ -89,15 +82,12 @@ export const IssuePropertiesSidebar = ({
   estimatePointId: string
   teams: OpenKbTeam[]
   teamId: string
-  moduleLinks: ModuleIssueLink[]
   assignees: IssueAssignee[]
   mentions: IssueMention[]
   labelLinks: IssueLabelLink[]
-  availableModules: ProjectModule[]
   availableAssignees: OrganisationMemberProfile[]
   availableMentions: OrganisationMemberProfile[]
   availableLabels: IssueLabel[]
-  selectedModuleId: string
   selectedAssigneeId: string
   selectedMentionId: string
   selectedLabelId: string
@@ -122,14 +112,11 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile: (event: ChangeEvent<HTMLInputElement>) => void
   onUploadAttachment: (event: FormEvent<HTMLFormElement>) => void
   onRemoveAttachment: (attachmentId: string, storagePath?: string | null) => void
-  onSelectedModuleIdChange: (value: string) => void
   onSelectedAssigneeIdChange: (value: string) => void
   onSelectedMentionIdChange: (value: string) => void
   onSelectedLabelIdChange: (value: string) => void
   onNewLabelColorChange: (value: string) => void
   onNewLabelNameChange: (value: string) => void
-  onAddModule: () => void
-  onRemoveModule: (linkId: string) => void
   onAddAssignee: () => void
   onRemoveAssignee: (assigneeId: string) => void
   onAddMention: () => void
@@ -276,17 +263,7 @@ export const IssuePropertiesSidebar = ({
       />
     </div>
     <CyclesSidebarGroup issue={issue} organisationId={organisationId} />
-    <SidebarLinkGroup
-      title="Modules"
-      emptyLabel="None"
-      selectedId={selectedModuleId}
-      addLabel={availableModules.length === 0 ? 'No modules' : 'Add module'}
-      items={moduleLinks.map((link) => ({ id: link.id, label: link.module?.name ?? 'Unknown module' }))}
-      options={availableModules.map((projectModule) => ({ value: projectModule.id, label: projectModule.name }))}
-      onSelectedIdChange={onSelectedModuleIdChange}
-      onAdd={onAddModule}
-      onRemove={onRemoveModule}
-    />
+    <ModulesSidebarGroup issue={issue} organisationId={organisationId} />
     <SidebarLinkGroup
       title="Assignees"
       emptyLabel="None"
@@ -379,6 +356,24 @@ const CyclesSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisat
       onSelectedIdChange={cycles.setSelectedId}
       onAdd={cycles.addSelected}
       onRemove={cycles.removeItem}
+    />
+  )
+}
+
+const ModulesSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
+  const modules = useModuleLinksConcern(issue, organisationId)
+
+  return (
+    <SidebarLinkGroup
+      title="Modules"
+      emptyLabel="None"
+      selectedId={modules.selectedId}
+      addLabel={modules.available.length === 0 ? 'No modules' : 'Add module'}
+      items={modules.labeledItems}
+      options={modules.labeledOptions}
+      onSelectedIdChange={modules.setSelectedId}
+      onAdd={modules.addSelected}
+      onRemove={modules.removeItem}
     />
   )
 }

@@ -41,13 +41,7 @@ import { useAddIssueRelation, useIssueRelations, useRemoveIssueRelation } from '
 import { useIssueStates } from '../../../hooks/queries/issues/states'
 import { useIssueSubscribers, useSubscribeToIssue, useUnsubscribeFromIssue } from '../../../hooks/queries/issues/subscribers'
 import { useIssueVotes, useRemoveIssueVote, useVoteForIssue } from '../../../hooks/queries/issues/votes'
-import {
-  useAddIssueModuleLink,
-  useEstimatePoints,
-  useIssueModuleLinks,
-  useModules,
-  useRemoveIssueModuleLink,
-} from '../../../hooks/queries/usePlanning'
+import { useEstimatePoints } from '../../../hooks/queries/usePlanning'
 import { useTeams } from '../../../hooks/queries/useTeams'
 import { useAddFavorite, useFavorites, useRecordRecentVisitOnce, useRemoveFavorite } from '../../../hooks/queries/usePersonal'
 import type { Issue, IssueLinkType, IssuePriority, IssueRelationType } from '../../../types'
@@ -59,6 +53,7 @@ import { formatShortDate } from '../../../lib/dateFormatting'
 import { formatProfileName } from '../../../lib/profileFormatting'
 import { deriveIssueDetailSelections } from './issueDetailDerived'
 import { useCycleLinksConcern } from './concerns/cycleLinksConcern'
+import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
 
 type IssueDetailMode = 'expanded' | 'pane'
 
@@ -123,9 +118,7 @@ export const IssueDetailContent = ({
   const { data: memberProfiles = [] } = useOrganisationMemberProfiles(organisationId)
   const { data: assignees = [] } = useIssueAssignees(organisationId, issue.id)
   const { data: mentions = [] } = useIssueMentions(organisationId, issue.id)
-  const { data: modules = [] } = useModules(organisationId, issue.project_id)
   const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
-  const { data: moduleLinks = [] } = useIssueModuleLinks(organisationId, issue.id)
   const { data: comments = [], isLoading: commentsLoading } = useIssueComments(organisationId, issue.id)
   const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
   const { data: projectIssues = [] } = useIssues(organisationId, { project_id: issue.project_id })
@@ -139,6 +132,7 @@ export const IssueDetailContent = ({
   const { data: activities = [], isLoading: activitiesLoading } = useIssueActivities(organisationId, issue.id)
   const { data: favorites = [] } = useFavorites(organisationId, profileId)
   const cycleConcern = useCycleLinksConcern(issue, organisationId)
+  const moduleConcern = useModuleLinksConcern(issue, organisationId)
   const updateIssue = useUpdateIssue()
   const createComment = useCreateIssueComment()
   const uploadAttachment = useUploadIssueAttachment()
@@ -167,8 +161,6 @@ export const IssueDetailContent = ({
   const removeAssignee = useRemoveIssueAssignee()
   const addMention = useAddIssueMention()
   const removeMention = useRemoveIssueMention()
-  const addModuleLink = useAddIssueModuleLink()
-  const removeModuleLink = useRemoveIssueModuleLink()
   const [title, setTitle] = useState(issue.title)
   const [priority, setPriority] = useState<IssuePriority>(issue.priority)
   const [stateId, setStateId] = useState(issue.state_id ?? '')
@@ -186,7 +178,6 @@ export const IssueDetailContent = ({
   const [newLabelColor, setNewLabelColor] = useState('#64748b')
   const [selectedAssigneeId, setSelectedAssigneeId] = useState('')
   const [selectedMentionId, setSelectedMentionId] = useState('')
-  const [selectedModuleId, setSelectedModuleId] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
   const [selectedBlockerIssueId, setSelectedBlockerIssueId] = useState('')
@@ -205,7 +196,6 @@ export const IssueDetailContent = ({
     availableLabels,
     availableAssignees,
     availableMentions,
-    availableModules,
     availableBlockerIssues,
     availableRelationIssues,
     currentSubscriber,
@@ -220,9 +210,9 @@ export const IssueDetailContent = ({
       assignees,
       mentions,
       cycles: [],
-      modules,
+      modules: [],
       cycleLinks: [],
-      moduleLinks,
+      moduleLinks: [],
       blockers,
       relations,
       projectIssues,
@@ -232,7 +222,7 @@ export const IssueDetailContent = ({
       favorites,
       profileId,
     }),
-    [assignees, blockers, favorites, issue, labelLinks, labels, memberProfiles, mentions, moduleLinks, modules, profileId, projectIssues, relationType, relations, subscribers, votes],
+    [assignees, blockers, favorites, issue, labelLinks, labels, memberProfiles, mentions, profileId, projectIssues, relationType, relations, subscribers, votes],
   )
   const primaryAssignee = assignees[0]
   const completedState = useMemo(
@@ -669,32 +659,6 @@ export const IssueDetailContent = ({
     }
   }
 
-  const handleAddModule = async () => {
-    if (!selectedModuleId) return
-
-    try {
-      await addModuleLink.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        moduleId: selectedModuleId,
-      })
-      setSelectedModuleId('')
-      toast.success('Module added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add module')
-    }
-  }
-
-  const handleRemoveModule = async (linkId: string) => {
-    try {
-      await removeModuleLink.mutateAsync({ organisationId, linkId })
-      toast.success('Module removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove module')
-    }
-  }
-
   const toolbar = (
     <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-background)] px-4">
       <div className="flex min-w-0 items-center gap-2">
@@ -880,7 +844,7 @@ export const IssueDetailContent = ({
               <div className="grid min-h-10 grid-cols-[minmax(8rem,0.35fr)_minmax(0,1fr)] items-center">
                 <span className="text-[var(--color-muted-foreground)]">Modules</span>
                 <div className="flex flex-wrap gap-2">
-                  {moduleLinks.length === 0 ? <span className="text-[var(--color-muted-foreground)]">No module</span> : moduleLinks.map((link) => <Badge key={link.id} variant="outline">{link.module?.name ?? 'Unknown module'}</Badge>)}
+                  {moduleConcern.items.length === 0 ? <span className="text-[var(--color-muted-foreground)]">No module</span> : moduleConcern.items.map((link) => <Badge key={link.id} variant="outline">{link.module?.name ?? 'Unknown module'}</Badge>)}
                   {cycleConcern.items.map((link) => <Badge key={link.id} variant="outline">{link.cycle?.name ?? 'Unknown cycle'}</Badge>)}
                 </div>
               </div>
@@ -957,15 +921,12 @@ export const IssueDetailContent = ({
                 estimatePointId={estimatePointId}
                 teams={teams}
                 teamId={teamId}
-                moduleLinks={moduleLinks}
                 assignees={assignees}
                 mentions={mentions}
                 labelLinks={labelLinks}
-                availableModules={availableModules}
                 availableAssignees={availableAssignees}
                 availableMentions={availableMentions}
                 availableLabels={availableLabels}
-                selectedModuleId={selectedModuleId}
                 selectedAssigneeId={selectedAssigneeId}
                 selectedMentionId={selectedMentionId}
                 selectedLabelId={selectedLabelId}
@@ -990,14 +951,11 @@ export const IssueDetailContent = ({
                 onAttachmentFile={handleAttachmentFile}
                 onUploadAttachment={handleUploadAttachment}
                 onRemoveAttachment={handleRemoveAttachment}
-                onSelectedModuleIdChange={setSelectedModuleId}
                 onSelectedAssigneeIdChange={setSelectedAssigneeId}
                 onSelectedMentionIdChange={setSelectedMentionId}
                 onSelectedLabelIdChange={setSelectedLabelId}
                 onNewLabelColorChange={setNewLabelColor}
                 onNewLabelNameChange={setNewLabelName}
-                onAddModule={handleAddModule}
-                onRemoveModule={handleRemoveModule}
                 onAddAssignee={handleAddAssignee}
                 onRemoveAssignee={handleRemoveAssignee}
                 onAddMention={handleAddMention}
