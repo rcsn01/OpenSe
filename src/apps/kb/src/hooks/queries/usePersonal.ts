@@ -1,73 +1,32 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
-import {
-  addFavorite,
-  fetchFavorites,
-  fetchRecentVisits,
-  recordRecentVisit,
-  removeFavorite,
-} from '../../api/personal'
+import { kbClient } from '../../api/client'
+import { createPersonalModule } from '../../api/personal'
 import type { PersonalItemInput } from '../../api/personal'
+import { personalKeys } from '../../api/personal/kbKeys'
+import { bindMutation } from './bindings'
 
-export const personalKeys = {
-  favorites: (organisationId: string | null, profileId: string | null) =>
-    ['open-kb', 'personal', organisationId, profileId, 'favorites'] as const,
-  recent: (organisationId: string | null, profileId: string | null) =>
-    ['open-kb', 'personal', organisationId, profileId, 'recent'] as const,
-}
+const personalModule = createPersonalModule(kbClient)
 
 export const useFavorites = (organisationId: string | null, profileId: string | null) =>
   useQuery({
     queryKey: personalKeys.favorites(organisationId, profileId),
-    queryFn: () => fetchFavorites({ organisationId: organisationId ?? '', profileId: profileId ?? '' }),
+    queryFn: () =>
+      personalModule.fetch.favorites({ organisationId: organisationId ?? '', profileId: profileId ?? '' }),
     enabled: Boolean(organisationId && profileId),
   })
 
 export const useRecentVisits = (organisationId: string | null, profileId: string | null) =>
   useQuery({
     queryKey: personalKeys.recent(organisationId, profileId),
-    queryFn: () => fetchRecentVisits({ organisationId: organisationId ?? '', profileId: profileId ?? '' }),
+    queryFn: () =>
+      personalModule.fetch.recent({ organisationId: organisationId ?? '', profileId: profileId ?? '' }),
     enabled: Boolean(organisationId && profileId),
   })
 
-export const useAddFavorite = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: addFavorite,
-    onSuccess: async (_favorite, input) => {
-      await queryClient.invalidateQueries({
-        queryKey: personalKeys.favorites(input.organisationId, input.profileId),
-      })
-    },
-  })
-}
-
-export const useRemoveFavorite = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: removeFavorite,
-    onSuccess: async (_result, input) => {
-      await queryClient.invalidateQueries({
-        queryKey: ['open-kb', 'personal', input.organisationId],
-      })
-    },
-  })
-}
-
-export const useRecordRecentVisit = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: recordRecentVisit,
-    onSuccess: async (_visit, input) => {
-      await queryClient.invalidateQueries({
-        queryKey: personalKeys.recent(input.organisationId, input.profileId),
-      })
-    },
-  })
-}
+export const useAddFavorite = bindMutation(personalModule, 'addFavorite')
+export const useRemoveFavorite = bindMutation(personalModule, 'removeFavorite')
+export const useRecordRecentVisit = bindMutation(personalModule, 'recordRecentVisit')
 
 const recentVisitKey = (input: PersonalItemInput) => [
   input.organisationId,
