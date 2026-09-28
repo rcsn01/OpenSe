@@ -1,11 +1,14 @@
-import { db } from '../supabaseClient'
+// Draft issues (table draft_issues) — per-profile issue drafts; publishing composes
+// the Issue concept and flips the draft to 'published' (plan §3.7 recipe).
+import type { KbClient } from './client'
+import { liveRows, scoped, softDelete, unwrap } from './runtime'
 import { createIssueModule } from './issues/concepts/issue'
-import { kbClient } from './client'
+import { issueKeys } from './issues/kbKeys'
+import { projectKeys } from './projects/kbKeys'
+import { draftKeys } from './drafts/kbKeys'
 import type { DraftIssue, DraftIssueInput, DraftIssueUpdateInput, Issue } from '../types'
 
-const issueModule = createIssueModule(kbClient)
-
-const draftIssueSelect = `
+const DRAFT_ISSUE_SELECT = `
   id,
   organisation_id,
   project_id,
@@ -32,136 +35,132 @@ const toDraftPayload = (input: { payload?: DraftIssueInput['payload'] }) => ({
   target_date: input.payload?.target_date ?? null,
 })
 
-export const fetchDraftIssues = async ({
-  organisationId,
-  profileId,
-}: {
-  organisationId: string
-  profileId: string
-}): Promise<DraftIssue[]> => {
-  const { data, error } = await db
-    .from('draft_issues')
-    .select(draftIssueSelect)
-    .eq('organisation_id', organisationId)
-    .eq('profile_id', profileId)
-    .is('deleted_at', null)
-    .order('updated_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
+export const createDraftsModule = (client: KbClient) => {
+  const issueModule = createIssueModule(client)
 
-  if (error) throw error
+  const fetch = {
+    list: async ({
+      organisationId,
+      profileId,
+    }: {
+      organisationId: string
+      profileId: string
+    }): Promise<DraftIssue[]> => {
+      const rows = await unwrap(
+        liveRows(
+          scoped(client.from('draft_issues').select(DRAFT_ISSUE_SELECT), organisationId).eq('profile_id', profileId),
+        )
+          .order('updated_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false }),
+      )
+      return (rows ?? []) as unknown as DraftIssue[]
+    },
+    byId: async ({
+      organisationId,
+      draftId,
+    }: {
+      organisationId: string
+      draftId: string
+    }): Promise<DraftIssue> => {
+      const row = await unwrap(
+        liveRows(
+          scoped(client.from('draft_issues').select(DRAFT_ISSUE_SELECT), organisationId).eq('id', draftId),
+        ).single(),
+      )
+      return row as unknown as DraftIssue
+    },
+  }
 
-  return (data ?? []) as unknown as DraftIssue[]
-}
+  const mutations = {
+    create: async (input: DraftIssueInput): Promise<DraftIssue> => {
+      const row = await unwrap(
+        client
+          .from('draft_issues')
+          .insert({
+            organisation_id: input.organisation_id,
+            project_id: input.project_id,
+            profile_id: input.profile_id,
+            title: input.title.trim(),
+            description_json: input.description_json ?? undefined,
+            description_html: input.description_html?.trim() || null,
+            description_text: input.description_text?.trim() || null,
+            status: 'draft',
+            payload: toDraftPayload(input),
+          })
+          .select(DRAFT_ISSUE_SELECT)
+          .single(),
+      )
+      return row as unknown as DraftIssue
+    },
+    update: async ({ id, organisation_id, ...input }: DraftIssueUpdateInput): Promise<DraftIssue> => {
+      const row = await unwrap(
+        client
+          .from('draft_issues')
+          .update({
+            project_id: input.project_id,
+            title: input.title?.trim(),
+            description_json: input.description_json ?? undefined,
+            description_html: input.description_html?.trim() || input.description_html,
+            description_text: input.description_text?.trim() || input.description_text,
+            payload: toDraftPayload(input),
+            status: 'draft',
+          })
+          .eq('organisation_id', organisation_id)
+          .eq('id', id)
+          .select(DRAFT_ISSUE_SELECT)
+          .single(),
+      )
+      return row as unknown as DraftIssue
+    },
+    delete: ({
+      organisationId,
+      draftId,
+      status = 'deleted',
+    }: {
+      organisationId: string
+      draftId: string
+      status?: 'deleted' | 'published'
+    }) => softDelete(client, 'draft_issues', organisationId, draftId, { statusOverride: status }),
+    publish: async ({
+      organisationId,
+      draftId,
+    }: {
+      organisationId: string
+      draftId: string
+    }): Promise<Issue> => {
+      const draft = await fetch.byId({ organisationId, draftId })
+      const issue = await issueModule.mutations.create({
+        organisation_id: draft.organisation_id,
+        project_id: draft.project_id,
+        title: draft.title ?? 'Untitled draft',
+        description_json: draft.description_json,
+        description_html: draft.description_html,
+        description_text: draft.description_text,
+        priority: draft.payload.priority ?? 'none',
+        state_id: draft.payload.state_id ?? null,
+        team_id: draft.payload.team_id ?? null,
+        estimate_point_id: draft.payload.estimate_point_id ?? null,
+        start_date: draft.payload.start_date ?? null,
+        target_date: draft.payload.target_date ?? null,
+      })
+      await mutations.delete({ organisationId, draftId, status: 'published' })
 
-export const fetchDraftIssue = async ({
-  organisationId,
-  draftId,
-}: {
-  organisationId: string
-  draftId: string
-}): Promise<DraftIssue> => {
-  const { data, error } = await db
-    .from('draft_issues')
-    .select(draftIssueSelect)
-    .eq('organisation_id', organisationId)
-    .eq('id', draftId)
-    .is('deleted_at', null)
-    .single()
+      return issue
+    },
+  }
 
-  if (error) throw error
+  const invalidates = {
+    create: (input: DraftIssueInput) => [draftKeys.list(input.organisation_id, input.profile_id)],
+    update: (_input: DraftIssueUpdateInput, draft: DraftIssue) => [draftKeys.all(draft.organisation_id)],
+    delete: (input: { organisationId: string; draftId: string; status?: 'deleted' | 'published' }) => [
+      draftKeys.all(input.organisationId),
+    ],
+    publish: (input: { organisationId: string; draftId: string }) => [
+      draftKeys.all(input.organisationId),
+      issueKeys.all(input.organisationId),
+      projectKeys.summary(input.organisationId),
+    ],
+  }
 
-  return data as unknown as DraftIssue
-}
-
-export const createDraftIssue = async (input: DraftIssueInput): Promise<DraftIssue> => {
-  const { data, error } = await db
-    .from('draft_issues')
-    .insert({
-      organisation_id: input.organisation_id,
-      project_id: input.project_id,
-      profile_id: input.profile_id,
-      title: input.title.trim(),
-      description_json: input.description_json ?? undefined,
-      description_html: input.description_html?.trim() || null,
-      description_text: input.description_text?.trim() || null,
-      status: 'draft',
-      payload: toDraftPayload(input),
-    })
-    .select(draftIssueSelect)
-    .single()
-
-  if (error) throw error
-
-  return data as unknown as DraftIssue
-}
-
-export const updateDraftIssue = async ({
-  id,
-  organisation_id,
-  ...input
-}: DraftIssueUpdateInput): Promise<DraftIssue> => {
-  const { data, error } = await db
-    .from('draft_issues')
-    .update({
-      project_id: input.project_id,
-      title: input.title?.trim(),
-      description_json: input.description_json ?? undefined,
-      description_html: input.description_html?.trim() || input.description_html,
-      description_text: input.description_text?.trim() || input.description_text,
-      payload: toDraftPayload(input),
-      status: 'draft',
-    })
-    .eq('organisation_id', organisation_id)
-    .eq('id', id)
-    .select(draftIssueSelect)
-    .single()
-
-  if (error) throw error
-
-  return data as unknown as DraftIssue
-}
-
-export const deleteDraftIssue = async ({
-  organisationId,
-  draftId,
-  status = 'deleted',
-}: {
-  organisationId: string
-  draftId: string
-  status?: 'deleted' | 'published'
-}) => {
-  const { error } = await db
-    .from('draft_issues')
-    .update({ deleted_at: new Date().toISOString(), status })
-    .eq('organisation_id', organisationId)
-    .eq('id', draftId)
-
-  if (error) throw error
-}
-
-export const publishDraftIssue = async ({
-  organisationId,
-  draftId,
-}: {
-  organisationId: string
-  draftId: string
-}): Promise<Issue> => {
-  const draft = await fetchDraftIssue({ organisationId, draftId })
-  const issue = await issueModule.mutations.create({
-    organisation_id: draft.organisation_id,
-    project_id: draft.project_id,
-    title: draft.title ?? 'Untitled draft',
-    description_json: draft.description_json,
-    description_html: draft.description_html,
-    description_text: draft.description_text,
-    priority: draft.payload.priority ?? 'none',
-    state_id: draft.payload.state_id ?? null,
-    team_id: draft.payload.team_id ?? null,
-    estimate_point_id: draft.payload.estimate_point_id ?? null,
-    start_date: draft.payload.start_date ?? null,
-    target_date: draft.payload.target_date ?? null,
-  })
-  await deleteDraftIssue({ organisationId, draftId, status: 'published' })
-
-  return issue
+  return { fetch, mutations, invalidates }
 }
