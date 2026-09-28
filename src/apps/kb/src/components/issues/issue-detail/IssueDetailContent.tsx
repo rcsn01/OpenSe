@@ -25,50 +25,22 @@ import { IssueConnectionsSection } from '../IssueConnectionsSection'
 import { IssuePropertiesSidebar } from '../IssuePropertiesSidebar'
 import { ReactionBar } from '../IssueReactions'
 import { getProjectIssuePath, getProjectListPath } from '../../../lib/projectRoutes'
-import {
-  useAddIssueBlocker,
-  useAddIssueAssignee,
-  useAddIssueLabelLink,
-  useAddIssueLink,
-  useAddIssueMention,
-  useAddIssueReaction,
-  useAddIssueRelation,
-  useAddCommentReaction,
-  useCreateIssueLabel,
-  useCreateIssueComment,
-  useCommentReactions,
-  useIssueActivities,
-  useIssueAttachments,
-  useIssueAssignees,
-  useIssueBlockers,
-  useIssueComments,
-  useIssueLabelLinks,
-  useIssueLabels,
-  useIssueLinks,
-  useIssueMentions,
-  useIssueReactions,
-  useIssueRelations,
-  useIssueStates,
-  useIssueSubscribers,
-  useIssueVotes,
-  useIssues,
-  useOrganisationMemberProfiles,
-  useRemoveIssueAssignee,
-  useRemoveIssueAttachment,
-  useRemoveIssueBlocker,
-  useRemoveCommentReaction,
-  useRemoveIssueLabelLink,
-  useRemoveIssueLink,
-  useRemoveIssueMention,
-  useRemoveIssueReaction,
-  useRemoveIssueRelation,
-  useRemoveIssueVote,
-  useSubscribeToIssue,
-  useUnsubscribeFromIssue,
-  useUpdateIssue,
-  useUploadIssueAttachment,
-  useVoteForIssue,
-} from '../../../hooks/queries/issues'
+import { useIssueActivities } from '../../../hooks/queries/issues/activities'
+import { useAddIssueAssignee, useIssueAssignees, useRemoveIssueAssignee } from '../../../hooks/queries/issues/assignees'
+import { useIssueAttachments, useRemoveIssueAttachment, useUploadIssueAttachment } from '../../../hooks/queries/issues/attachments'
+import { useAddIssueBlocker, useIssueBlockers, useRemoveIssueBlocker } from '../../../hooks/queries/issues/blockers'
+import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
+import { useIssues, useUpdateIssue } from '../../../hooks/queries/issues/issue'
+import { useAddIssueLabelLink, useIssueLabelLinks, useRemoveIssueLabelLink } from '../../../hooks/queries/issues/labelLinks'
+import { useCreateIssueLabel, useIssueLabels } from '../../../hooks/queries/issues/labels'
+import { useAddIssueLink, useIssueLinks, useRemoveIssueLink } from '../../../hooks/queries/issues/links'
+import { useOrganisationMemberProfiles } from '../../../hooks/queries/issues/memberProfiles'
+import { useAddIssueMention, useIssueMentions, useRemoveIssueMention } from '../../../hooks/queries/issues/mentions'
+import { useAddCommentReaction, useAddIssueReaction, useCommentReactions, useIssueReactions, useRemoveCommentReaction, useRemoveIssueReaction } from '../../../hooks/queries/issues/reactions'
+import { useAddIssueRelation, useIssueRelations, useRemoveIssueRelation } from '../../../hooks/queries/issues/relations'
+import { useIssueStates } from '../../../hooks/queries/issues/states'
+import { useIssueSubscribers, useSubscribeToIssue, useUnsubscribeFromIssue } from '../../../hooks/queries/issues/subscribers'
+import { useIssueVotes, useRemoveIssueVote, useVoteForIssue } from '../../../hooks/queries/issues/votes'
 import {
   useAddIssueCycleLink,
   useAddIssueModuleLink,
