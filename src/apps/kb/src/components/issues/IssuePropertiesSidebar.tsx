@@ -5,8 +5,6 @@ import type {
   EstimatePoint,
   Issue,
   IssueAttachment,
-  IssueLabel,
-  IssueLabelLink,
   IssueSubscriber,
   IssueVote,
   OpenKbTeam,
@@ -18,6 +16,7 @@ import { useCycleLinksConcern } from './issue-detail/concerns/cycleLinksConcern'
 import { useModuleLinksConcern } from './issue-detail/concerns/moduleLinksConcern'
 import { useAssigneesConcern } from './issue-detail/concerns/assigneesConcern'
 import { useMentionsConcern } from './issue-detail/concerns/mentionsConcern'
+import { useLabelsConcern } from './issue-detail/concerns/labelsConcern'
 
 export const IssuePropertiesSidebar = ({
   issue,
@@ -29,11 +28,6 @@ export const IssuePropertiesSidebar = ({
   estimatePointId,
   teams,
   teamId,
-  labelLinks,
-  availableLabels,
-  selectedLabelId,
-  newLabelColor,
-  newLabelName,
   fileInputKey,
   selectedFile,
   currentSubscriber,
@@ -43,8 +37,6 @@ export const IssuePropertiesSidebar = ({
   votePending,
   uploadPending,
   removeAttachmentPending,
-  createLabelPending,
-  addLabelPending,
   currentProfileId,
   onToggleSubscribe,
   onToggleVote,
@@ -53,12 +45,6 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile,
   onUploadAttachment,
   onRemoveAttachment,
-  onSelectedLabelIdChange,
-  onNewLabelColorChange,
-  onNewLabelNameChange,
-  onAddLabel,
-  onCreateLabel,
-  onRemoveLabel,
 }: {
   issue: Issue
   organisationId: string
@@ -69,11 +55,6 @@ export const IssuePropertiesSidebar = ({
   estimatePointId: string
   teams: OpenKbTeam[]
   teamId: string
-  labelLinks: IssueLabelLink[]
-  availableLabels: IssueLabel[]
-  selectedLabelId: string
-  newLabelColor: string
-  newLabelName: string
   fileInputKey: number
   selectedFile: File | null
   currentSubscriber: IssueSubscriber | undefined
@@ -83,8 +64,6 @@ export const IssuePropertiesSidebar = ({
   votePending: boolean
   uploadPending: boolean
   removeAttachmentPending: boolean
-  createLabelPending: boolean
-  addLabelPending: boolean
   currentProfileId: string | null
   onToggleSubscribe: () => void
   onToggleVote: () => void
@@ -93,12 +72,6 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile: (event: ChangeEvent<HTMLInputElement>) => void
   onUploadAttachment: (event: FormEvent<HTMLFormElement>) => void
   onRemoveAttachment: (attachmentId: string, storagePath?: string | null) => void
-  onSelectedLabelIdChange: (value: string) => void
-  onNewLabelColorChange: (value: string) => void
-  onNewLabelNameChange: (value: string) => void
-  onAddLabel: () => void
-  onCreateLabel: (event: FormEvent<HTMLFormElement>) => void
-  onRemoveLabel: (linkId: string) => void
 }) => (
   <aside className="space-y-5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm">
     <div className="grid grid-cols-2 gap-2">
@@ -241,16 +214,24 @@ export const IssuePropertiesSidebar = ({
     <ModulesSidebarGroup issue={issue} organisationId={organisationId} />
     <AssigneesSidebarGroup issue={issue} organisationId={organisationId} />
     <MentionsSidebarGroup issue={issue} organisationId={organisationId} />
+    <LabelsSidebarGroup issue={issue} organisationId={organisationId} />
+  </aside>
+)
+
+const LabelsSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
+  const labels = useLabelsConcern(issue, organisationId)
+
+  return (
     <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
       <p className="text-xs font-medium uppercase text-[var(--color-muted-foreground)]">Labels</p>
       <div className="flex flex-wrap gap-2">
-        {labelLinks.length === 0 ? (
+        {labels.items.length === 0 ? (
           <span className="text-xs text-[var(--color-muted-foreground)]">None</span>
-        ) : labelLinks.map((link) => (
+        ) : labels.items.map((link) => (
           <span key={link.id} className="inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 text-xs" style={{ backgroundColor: `${link.label?.color ?? '#64748b'}22` }}>
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: link.label?.color ?? '#64748b' }} />
             <span className="truncate">{link.label?.name ?? 'Unknown label'}</span>
-            <button type="button" aria-label="Remove label" onClick={() => onRemoveLabel(link.id)}>
+            <button type="button" aria-label="Remove label" onClick={() => void labels.removeItem(link.id)}>
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -259,36 +240,36 @@ export const IssuePropertiesSidebar = ({
       <div className="flex gap-2">
         <Select
           className="border border-[var(--color-border)] bg-[var(--color-background)]"
-          value={selectedLabelId}
-          onChange={(event) => onSelectedLabelIdChange(event.target.value)}
-          placeholder={availableLabels.length === 0 ? 'No labels' : 'Add label'}
-          options={availableLabels.map((label) => ({ value: label.id, label: label.name }))}
+          value={labels.selectedId}
+          onChange={(event) => labels.setSelectedId(event.target.value)}
+          placeholder={labels.available.length === 0 ? 'No labels' : 'Add label'}
+          options={labels.labeledOptions}
         />
-        <Button type="button" size="icon" variant="outline" aria-label="Add label" onClick={onAddLabel} disabled={!selectedLabelId}>
+        <Button type="button" size="icon" variant="outline" aria-label="Add label" onClick={() => void labels.addSelected()} disabled={!labels.selectedId}>
           <Plus className="h-4 w-4" />
         </Button>
       </div>
-      <form onSubmit={onCreateLabel} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] gap-2">
+      <form onSubmit={(event) => { event.preventDefault(); void labels.createAndLink() }} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] gap-2">
         <Input
           aria-label="Label color"
           type="color"
-          value={newLabelColor}
-          onChange={(event) => onNewLabelColorChange(event.target.value)}
+          value={labels.newLabelColor}
+          onChange={(event) => labels.setNewLabelColor(event.target.value)}
           className="h-9 p-1"
         />
         <Input
           aria-label="New label name"
-          value={newLabelName}
-          onChange={(event) => onNewLabelNameChange(event.target.value)}
+          value={labels.newLabelName}
+          onChange={(event) => labels.setNewLabelName(event.target.value)}
           placeholder="New label"
         />
-        <Button type="submit" size="icon" variant="outline" aria-label="Create label" loading={createLabelPending || addLabelPending}>
+        <Button type="submit" size="icon" variant="outline" aria-label="Create label" loading={labels.createPending || labels.addPending}>
           <Plus className="h-4 w-4" />
         </Button>
       </form>
     </div>
-  </aside>
-)
+  )
+}
 
 const CyclesSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
   const cycles = useCycleLinksConcern(issue, organisationId)

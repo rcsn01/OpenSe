@@ -30,8 +30,6 @@ import { useIssueAttachments, useRemoveIssueAttachment, useUploadIssueAttachment
 import { useAddIssueBlocker, useIssueBlockers, useRemoveIssueBlocker } from '../../../hooks/queries/issues/blockers'
 import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
 import { useIssues, useUpdateIssue } from '../../../hooks/queries/issues/issue'
-import { useAddIssueLabelLink, useIssueLabelLinks, useRemoveIssueLabelLink } from '../../../hooks/queries/issues/labelLinks'
-import { useCreateIssueLabel, useIssueLabels } from '../../../hooks/queries/issues/labels'
 import { useAddIssueLink, useIssueLinks, useRemoveIssueLink } from '../../../hooks/queries/issues/links'
 import { useAddCommentReaction, useAddIssueReaction, useCommentReactions, useIssueReactions, useRemoveCommentReaction, useRemoveIssueReaction } from '../../../hooks/queries/issues/reactions'
 import { useAddIssueRelation, useIssueRelations, useRemoveIssueRelation } from '../../../hooks/queries/issues/relations'
@@ -111,8 +109,6 @@ export const IssueDetailContent = ({
   const profileId = user?.id ?? null
   const { data: states = [] } = useIssueStates(organisationId, issue.project_id)
   const { data: teams = [] } = useTeams(organisationId)
-  const { data: labels = [] } = useIssueLabels(organisationId, issue.project_id)
-  const { data: labelLinks = [] } = useIssueLabelLinks(organisationId, issue.id)
   const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
   const { data: comments = [], isLoading: commentsLoading } = useIssueComments(organisationId, issue.id)
   const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
@@ -150,9 +146,6 @@ export const IssueDetailContent = ({
   const addFavorite = useAddFavorite()
   const removeFavorite = useRemoveFavorite()
   const recordRecentVisitOnce = useRecordRecentVisitOnce()
-  const createLabel = useCreateIssueLabel()
-  const addLabelLink = useAddIssueLabelLink()
-  const removeLabelLink = useRemoveIssueLabelLink()
   const [title, setTitle] = useState(issue.title)
   const [priority, setPriority] = useState<IssuePriority>(issue.priority)
   const [stateId, setStateId] = useState(issue.state_id ?? '')
@@ -165,9 +158,6 @@ export const IssueDetailContent = ({
   })
   const [comment, setComment] = useState<RichTextEditorValue | null>(null)
   const [commentEditorKey, setCommentEditorKey] = useState(0)
-  const [selectedLabelId, setSelectedLabelId] = useState('')
-  const [newLabelName, setNewLabelName] = useState('')
-  const [newLabelColor, setNewLabelColor] = useState('#64748b')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
   const [selectedBlockerIssueId, setSelectedBlockerIssueId] = useState('')
@@ -183,7 +173,6 @@ export const IssueDetailContent = ({
     [issue],
   )
   const {
-    availableLabels,
     availableBlockerIssues,
     availableRelationIssues,
     currentSubscriber,
@@ -192,8 +181,8 @@ export const IssueDetailContent = ({
   } = useMemo(
     () => deriveIssueDetailSelections({
       issue,
-      labels,
-      labelLinks,
+      labels: [],
+      labelLinks: [],
       memberProfiles: [],
       assignees: [],
       mentions: [],
@@ -210,7 +199,7 @@ export const IssueDetailContent = ({
       favorites,
       profileId,
     }),
-    [blockers, favorites, issue, labelLinks, labels, profileId, projectIssues, relationType, relations, subscribers, votes],
+    [blockers, favorites, issue, profileId, projectIssues, relationType, relations, subscribers, votes],
   )
   const primaryAssignee = assigneeConcern.items[0]
   const completedState = useMemo(
@@ -545,56 +534,6 @@ export const IssueDetailContent = ({
     }
   }
 
-  const handleAddLabel = async () => {
-    if (!selectedLabelId) return
-
-    try {
-      await addLabelLink.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        labelId: selectedLabelId,
-      })
-      setSelectedLabelId('')
-      toast.success('Label added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add label')
-    }
-  }
-
-  const handleCreateLabel = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!newLabelName.trim()) return
-
-    try {
-      const label = await createLabel.mutateAsync({
-        organisation_id: organisationId,
-        project_id: issue.project_id,
-        name: newLabelName,
-        color: newLabelColor,
-      })
-      await addLabelLink.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        labelId: label.id,
-      })
-      setNewLabelName('')
-      toast.success('Label created')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to create label')
-    }
-  }
-
-  const handleRemoveLabel = async (linkId: string) => {
-    try {
-      await removeLabelLink.mutateAsync({ organisationId, issueId: issue.id, linkId })
-      toast.success('Label removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove label')
-    }
-  }
-
   const toolbar = (
     <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-background)] px-4">
       <div className="flex min-w-0 items-center gap-2">
@@ -857,11 +796,6 @@ export const IssueDetailContent = ({
                 estimatePointId={estimatePointId}
                 teams={teams}
                 teamId={teamId}
-                labelLinks={labelLinks}
-                availableLabels={availableLabels}
-                selectedLabelId={selectedLabelId}
-                newLabelColor={newLabelColor}
-                newLabelName={newLabelName}
                 fileInputKey={fileInputKey}
                 selectedFile={selectedFile}
                 currentSubscriber={currentSubscriber}
@@ -871,8 +805,6 @@ export const IssueDetailContent = ({
                 votePending={voteForIssue.isPending || removeIssueVote.isPending}
                 uploadPending={uploadAttachment.isPending}
                 removeAttachmentPending={removeAttachment.isPending}
-                createLabelPending={createLabel.isPending}
-                addLabelPending={addLabelLink.isPending}
                 currentProfileId={profileId}
                 onToggleSubscribe={handleToggleSubscribe}
                 onToggleVote={handleToggleVote}
@@ -881,12 +813,6 @@ export const IssueDetailContent = ({
                 onAttachmentFile={handleAttachmentFile}
                 onUploadAttachment={handleUploadAttachment}
                 onRemoveAttachment={handleRemoveAttachment}
-                onSelectedLabelIdChange={setSelectedLabelId}
-                onNewLabelColorChange={setNewLabelColor}
-                onNewLabelNameChange={setNewLabelName}
-                onAddLabel={handleAddLabel}
-                onCreateLabel={handleCreateLabel}
-                onRemoveLabel={handleRemoveLabel}
               />
               <IssueConnectionsSection
                 blockers={blockers}
