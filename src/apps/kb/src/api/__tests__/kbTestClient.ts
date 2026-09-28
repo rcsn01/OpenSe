@@ -66,6 +66,9 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
   module_issues: {
     module: { table: 'modules', parent: 'module_id', child: 'id' },
   },
+  workflow_rules: {
+    state: { table: 'states', parent: 'state_id', child: 'id' },
+  },
   organisation_members: {
     profiles: { table: 'profiles', parent: 'user_id', child: 'id' },
     organisations: { table: 'organisations', parent: 'org_id', child: 'id' },
