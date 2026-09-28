@@ -5,21 +5,15 @@ import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 import { useAuth } from '@repo/shared/auth/context'
 import { toast } from 'sonner'
 import { RichTextEditor, type RichTextEditorValue } from '../editor'
+import { richTextToPayload } from '../editor/richTextPayload'
 import { useCreateDraftIssue, useDeleteDraftIssue, useUpdateDraftIssue } from '../../hooks/queries/useDrafts'
 import { useCreateIssue } from '../../hooks/queries/issues/issue'
 import { useIssueStates } from '../../hooks/queries/issues/states'
 import { useProjects } from '../../hooks/queries/useProjects'
 import { useTeams } from '../../hooks/queries/useTeams'
 import { getProjectIssuePath } from '../../lib/projectRoutes'
+import { issuePriorityOptions as priorityOptions } from '../../lib/issueFormatting'
 import type { IssuePriority } from '../../types'
-
-const priorityOptions: Array<{ value: IssuePriority; label: string }> = [
-  { value: 'none', label: 'None' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'urgent', label: 'Urgent' },
-]
 
 export const CreateIssueDialog = ({
   open,
@@ -84,9 +78,7 @@ export const CreateIssueDialog = ({
         priority,
         state_id: selectedStateId || null,
         team_id: teamId || null,
-        description_json: description?.json ?? null,
-        description_html: description?.html ?? null,
-        description_text: description?.text ?? null,
+        ...richTextToPayload(description),
       })
       if (draftId) {
         await deleteDraft.mutateAsync({ organisationId, draftId, status: 'published' })
@@ -107,9 +99,7 @@ export const CreateIssueDialog = ({
       organisation_id: organisationId,
       project_id: effectiveProjectId,
       title: title.trim() || 'Untitled draft',
-      description_json: description?.json ?? null,
-      description_html: description?.html ?? null,
-      description_text: description?.text ?? null,
+      ...richTextToPayload(description),
       payload: {
         priority,
         state_id: selectedStateId || null,

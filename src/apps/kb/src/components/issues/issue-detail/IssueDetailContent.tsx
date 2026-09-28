@@ -1,56 +1,19 @@
 import { useEffect, useMemo } from 'react'
-import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { Badge, Button, Input, Select, cn } from '@repo/ui'
-import {
-  CalendarDays,
-  Circle,
-  ExternalLink,
-  Plus,
-  X,
-} from 'lucide-react'
+import { Input, cn } from '@repo/ui'
+import { CalendarDays } from 'lucide-react'
 import { useAuth } from '@repo/shared/auth/context'
-import { RichTextEditor } from '../../editor'
-import { IssueConnectionsSection } from '../IssueConnectionsSection'
-import { IssuePropertiesSidebar } from '../IssuePropertiesSidebar'
-import { ReactionBar } from '../IssueReactions'
-import { getProjectIssuePath } from '../../../lib/projectRoutes'
-import { useIssueAttachments } from '../../../hooks/queries/issues/attachments'
 import { useUpdateIssue } from '../../../hooks/queries/issues/issue'
 import { useRecordRecentVisitOnce } from '../../../hooks/queries/usePersonal'
 import type { Issue } from '../../../types'
-import {
-  formatIssueKey,
-  issuePriorityOptions as priorityOptions,
-} from '../../../lib/issueFormatting'
+import { formatIssueKey } from '../../../lib/issueFormatting'
 import { formatShortDate } from '../../../lib/dateFormatting'
-import { formatProfileName } from '../../../lib/profileFormatting'
-import { useCycleLinksConcern } from './concerns/cycleLinksConcern'
-import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
-import { useAssigneesConcern } from './concerns/assigneesConcern'
-import { useBlockersConcern } from './concerns/blockersConcern'
-import { useAttachmentsConcern } from './concerns/attachmentsConcern'
-import { useIssueReactionsConcern } from './concerns/reactionsConcern'
 import { buildIssuePersonalMeta } from './personalMeta'
-import { IssueDetailToolbar } from './IssueDetailToolbar'
 import { IssueActivityFeed } from './IssueActivityFeed'
-import { IssueDetailAvatar } from './IssueDetailAvatar'
-import { IssueDraftProvider, useIssueDraft } from './draft'
+import { IssueDetailToolbar } from './IssueDetailToolbar'
+import { IssueDetailSections } from './IssueDetailSections'
+import { IssueDraftProvider } from './draft'
 
 type IssueDetailMode = 'expanded' | 'pane'
-
-const IssueInlineRow = ({
-  label,
-  children,
-}: {
-  label: string
-  children: ReactNode
-}) => (
-  <div className="grid gap-3 py-2 text-sm md:grid-cols-[8.5rem_minmax(0,1fr)]">
-    <div className="font-medium text-[var(--color-muted-foreground)]">{label}</div>
-    <div className="min-w-0">{children}</div>
-  </div>
-)
 
 type IssueDetailContentProps = {
   issue: Issue
@@ -79,21 +42,8 @@ const IssueDetailContentBody = ({
 }: IssueDetailContentProps) => {
   const { user } = useAuth()
   const profileId = user?.id ?? null
-  const draft = useIssueDraft()
-  const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
-  const cycleConcern = useCycleLinksConcern(issue, organisationId)
-  const moduleConcern = useModuleLinksConcern(issue, organisationId)
-  const assigneeConcern = useAssigneesConcern(issue, organisationId)
-  const attachmentConcern = useAttachmentsConcern(issue, organisationId)
-  const issueReactionConcern = useIssueReactionsConcern(issue, organisationId, profileId)
-  const blockersConcern = useBlockersConcern(issue, organisationId)
-  const updateIssue = useUpdateIssue()
   const recordRecentVisitOnce = useRecordRecentVisitOnce()
-
-  const issueKey = useMemo(
-    () => formatIssueKey(issue),
-    [issue],
-  )
+  const issueKey = useMemo(() => formatIssueKey(issue), [issue])
 
   useEffect(() => {
     if (!organisationId || !profileId) return
@@ -136,216 +86,37 @@ const IssueDetailContentBody = ({
           onExpand={onExpand}
         />
       )}
+      <IssueDetailSections
+        issue={issue}
+        organisationId={organisationId}
+        profileId={profileId}
+        mode={mode}
+        dueDateRow={<IssueDueDateRow issue={issue} organisationId={organisationId} />}
+      />
+      <IssueActivityFeed issue={issue} organisationId={organisationId} profileId={profileId} mode={mode} />
+    </div>
+  )
+}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <form onSubmit={(event) => { event.preventDefault(); void draft.save() }} className={cn('mx-auto w-full space-y-6 px-6 py-5', mode === 'pane' ? 'max-w-none' : 'max-w-[82rem]')}>
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
-              <span className="inline-flex h-4 w-4 rotate-45 rounded-[3px] border border-emerald-500" />
-              <span>{issue.state?.name ?? 'Task'}</span>
-              <Badge variant="outline">{issueKey}</Badge>
-            </div>
+const IssueDueDateRow = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
+  const updateIssue = useUpdateIssue()
 
-            <Input
-              aria-label="Title"
-              value={draft.title}
-              onChange={(event) => draft.setTitle(event.target.value)}
-              required
-              className="h-auto border-0 bg-transparent px-0 py-1 text-2xl font-semibold shadow-none outline-none focus:border-transparent"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <IssueInlineRow label="Assignee">
-              <div className="flex flex-wrap items-center gap-2">
-                {assigneeConcern.items.length === 0 ? (
-                  <span className="text-[var(--color-muted-foreground)]">No assignee</span>
-                ) : assigneeConcern.items.map((assignee) => (
-                  <span key={assignee.id} className="inline-flex items-center gap-2">
-                    <IssueDetailAvatar profile={assignee.profile} />
-                    <span className="font-medium">{formatProfileName(assignee.profile)}</span>
-                    <button type="button" aria-label="Remove assignee" onClick={() => void assigneeConcern.removeItem(assignee.id)} className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
-                      <X className="h-4 w-4" />
-                    </button>
-                  </span>
-                ))}
-                {assigneeConcern.available.length > 0 ? (
-                  <div className="flex max-w-xs items-center gap-2">
-                    <Select
-                      className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                      value={assigneeConcern.selectedId}
-                      onChange={(event) => assigneeConcern.setSelectedId(event.target.value)}
-                      placeholder="Add assignee"
-                      options={assigneeConcern.labeledOptions}
-                    />
-                    <Button type="button" size="icon" variant="outline" className="h-8 w-8" aria-label="Add assignee" onClick={() => void assigneeConcern.addSelected()} disabled={!assigneeConcern.selectedId}>
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            </IssueInlineRow>
-
-            <IssueInlineRow label="Due date">
-              <div className="flex max-w-xs items-center gap-2">
-                <CalendarDays className="h-5 w-5 text-[var(--color-muted-foreground)]" />
-                <Input
-                  aria-label="Due date"
-                  type="date"
-                  value={issue.target_date ?? ''}
-                  onChange={(event) => updateIssue.mutate({ id: issue.id, organisation_id: organisationId, target_date: event.target.value || null })}
-                  className="h-8 border-0 bg-transparent px-0"
-                />
-                {issue.target_date ? <span className="text-xs text-[var(--color-muted-foreground)]">{formatShortDate(issue.target_date)}</span> : null}
-              </div>
-            </IssueInlineRow>
-
-            <IssueInlineRow label="Status">
-              <div className="grid max-w-xl gap-2 sm:grid-cols-2">
-                <Select
-                  aria-label="State"
-                  className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                  value={draft.stateId}
-                  onChange={(event) => draft.setStateId(event.target.value)}
-                  options={draft.states.map((state) => ({ value: state.id, label: state.name }))}
-                  placeholder={draft.states.length === 0 ? 'No states yet' : undefined}
-                />
-                <Select
-                  aria-label="Priority"
-                  className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                  value={draft.priority}
-                  onChange={(event) => draft.setPriority(event.target.value as typeof draft.priority)}
-                  options={priorityOptions}
-                />
-              </div>
-            </IssueInlineRow>
-
-            <IssueInlineRow label="Dependencies">
-              <div className="space-y-2">
-                {blockersConcern.blockers.length === 0 ? (
-                  <span className="text-[var(--color-muted-foreground)]">No dependencies</span>
-                ) : blockersConcern.blockers.map((blocker) => (
-                  <div key={blocker.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                    <span className="text-amber-700">Blocked by</span>
-                    <span className="text-[var(--color-muted-foreground)]">·</span>
-                    <Circle className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
-                    <Link to={blocker.blocker_issue ? getProjectIssuePath(blocker.blocker_issue.project_id, blocker.blocker_issue.id) : '#'} className="min-w-0 truncate font-medium hover:underline">
-                      {blocker.blocker_issue?.title ?? 'Unknown issue'}
-                    </Link>
-                    <span className="text-[var(--color-muted-foreground)]">{blocker.blocker_issue?.target_date ? `· ${formatShortDate(blocker.blocker_issue.target_date)}` : null}</span>
-                  </div>
-                ))}
-                <div className="flex max-w-xl gap-2 pt-1">
-                  <Select
-                    className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                    value={blockersConcern.selectedIssueId}
-                    onChange={(event) => blockersConcern.setSelectedIssueId(event.target.value)}
-                    placeholder={blockersConcern.availableIssues.length === 0 ? 'No issues to add' : 'Add dependencies'}
-                    options={blockersConcern.availableIssues.map((item) => ({ value: item.id, label: `${formatIssueKey(item)} · ${item.title}` }))}
-                  />
-                  <Button type="button" size="icon" variant="outline" className="h-8 w-8" aria-label="Add dependency" onClick={() => void blockersConcern.addSelected()} disabled={!blockersConcern.selectedIssueId} loading={blockersConcern.addPending}>
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </IssueInlineRow>
-          </div>
-
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold">Projects</h2>
-              <Badge variant="neutral">1</Badge>
-              <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Add project metadata">
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="divide-y divide-[var(--color-border)] border-y border-[var(--color-border)] text-sm">
-              <div className="flex min-h-10 items-center gap-2">
-                <span className="h-3 w-3 rounded-[3px] bg-fuchsia-300" />
-                <span className="font-medium">{issue.project?.name ?? 'Unknown project'}</span>
-                <span className="text-[var(--color-muted-foreground)]">Project</span>
-              </div>
-              <div className="grid min-h-10 grid-cols-[minmax(8rem,0.35fr)_minmax(0,1fr)] items-center">
-                <span className="text-[var(--color-muted-foreground)]">Modules</span>
-                <div className="flex flex-wrap gap-2">
-                  {moduleConcern.items.length === 0 ? <span className="text-[var(--color-muted-foreground)]">No module</span> : moduleConcern.items.map((link) => <Badge key={link.id} variant="outline">{link.module?.name ?? 'Unknown module'}</Badge>)}
-                  {cycleConcern.items.map((link) => <Badge key={link.id} variant="outline">{link.cycle?.name ?? 'Unknown cycle'}</Badge>)}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-base font-semibold">Description</h2>
-            <RichTextEditor value={issue.description_json} placeholder="What is this task about?" onChange={draft.setDescription} />
-          </section>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
-            <ReactionBar
-              reactions={issueReactionConcern.reactions}
-              currentProfileId={profileId}
-              disabled={!profileId}
-              pending={issueReactionConcern.pending}
-              onToggle={(name, existingReactionId) => void issueReactionConcern.toggle(name, existingReactionId)}
-            />
-            <Button type="submit" size="sm" loading={draft.savePending}>Save changes</Button>
-          </div>
-        </form>
-
-        <div className={cn('mx-auto w-full space-y-8 px-6 pb-6', mode === 'pane' ? 'max-w-none' : 'max-w-[82rem]')}>
-          <section className="space-y-3">
-            <div className="flex items-center gap-3">
-              <h2 className="text-base font-semibold">Subtasks</h2>
-              <button type="button" className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]" aria-label="Add subtask">
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="border-y border-[var(--color-border)] py-3 text-sm text-[var(--color-muted-foreground)]">Type to add a subtask...</div>
-          </section>
-
-          <section className="space-y-3">
-            <div className="flex items-center gap-3">
-              <h2 className="text-base font-semibold">Attachments</h2>
-              <label className="inline-flex cursor-pointer items-center text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]" aria-label="Choose attachment">
-                <Plus className="h-4 w-4" />
-                <input key={attachmentConcern.fileInputKey} type="file" className="sr-only" onChange={attachmentConcern.handleFileChange} />
-              </label>
-              {attachmentConcern.selectedFile ? <Button type="button" size="sm" variant="outline" onClick={() => void attachmentConcern.uploadSelected()} loading={attachmentConcern.uploadPending}>Upload</Button> : null}
-            </div>
-            {attachmentsLoading ? (
-              <p className="text-sm text-[var(--color-muted-foreground)]">Loading attachments...</p>
-            ) : attachments.length === 0 ? (
-              <p className="text-sm text-[var(--color-muted-foreground)]">No attachments.</p>
-            ) : (
-              <div className="divide-y divide-[var(--color-border)] border-y border-[var(--color-border)]">
-                {attachments.map((attachment) => (
-                  <div key={attachment.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <span className="min-w-0 truncate">{attachment.name ?? attachment.metadata.file_name}</span>
-                    <div className="flex shrink-0 items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
-                      <span>{attachment.metadata.size ? `${Math.ceil(attachment.metadata.size / 1024)} KB` : ''}</span>
-                      {attachment.signed_url ? <a href={attachment.signed_url} target="_blank" rel="noreferrer" aria-label="Open attachment"><ExternalLink className="h-4 w-4" /></a> : null}
-                      <button type="button" aria-label="Remove attachment" onClick={() => void attachmentConcern.remove(attachment.id, attachment.metadata.storage_path)}><X className="h-4 w-4" /></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <details className="rounded-[var(--radius-md)] border border-[var(--color-border)]">
-            <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Advanced properties and links</summary>
-            <div className="grid gap-4 border-t border-[var(--color-border)] p-4 xl:grid-cols-[18rem_minmax(0,1fr)]">
-              <IssuePropertiesSidebar
-                issue={issue}
-                organisationId={organisationId}
-              />
-              <IssueConnectionsSection issue={issue} organisationId={organisationId} />
-            </div>
-          </details>
+  return (
+    <div className="grid gap-3 py-2 text-sm md:grid-cols-[8.5rem_minmax(0,1fr)]">
+      <div className="font-medium text-[var(--color-muted-foreground)]">Due date</div>
+      <div className="min-w-0">
+        <div className="flex max-w-xs items-center gap-2">
+          <CalendarDays className="h-5 w-5 text-[var(--color-muted-foreground)]" />
+          <Input
+            aria-label="Due date"
+            type="date"
+            value={issue.target_date ?? ''}
+            onChange={(event) => updateIssue.mutate({ id: issue.id, organisation_id: organisationId, target_date: event.target.value || null })}
+            className="h-8 border-0 bg-transparent px-0"
+          />
+          {issue.target_date ? <span className="text-xs text-[var(--color-muted-foreground)]">{formatShortDate(issue.target_date)}</span> : null}
         </div>
       </div>
-
-      <IssueActivityFeed issue={issue} organisationId={organisationId} profileId={profileId} mode={mode} />
     </div>
   )
 }
