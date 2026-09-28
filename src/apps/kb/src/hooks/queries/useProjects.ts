@@ -1,138 +1,54 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  createProject,
-  addProjectTab,
-  fetchProject,
-  fetchProjectMembers,
-  fetchProjects,
-  fetchProjectSummary,
-  fetchProjectTabs,
-  removeProjectMember,
-  removeProjectTab,
-  updateProject,
-  updateProjectTab,
-  upsertProjectMember,
-} from '../../api/projects'
-import type { ProjectInput, ProjectMemberInput, ProjectTabInput, ProjectTabUpdateInput, ProjectUpdateInput } from '../../types'
+import { kbClient } from '../../api/client'
+import { createProjectsModule } from '../../api/projects'
 import { projectKeys } from '../../api/projects/kbKeys'
+import { bindMutation, bindQuery } from './bindings'
+import type { ProjectUpdateInput } from '../../types'
 
-export { projectKeys }
+const projectsModule = createProjectsModule(kbClient)
 
-
+// Hand-rolled queries: one-argument fetchers (bindQuery demands a second id).
 export const useProjects = (organisationId: string | null) =>
   useQuery({
     queryKey: projectKeys.all(organisationId),
-    queryFn: () => fetchProjects(organisationId ?? ''),
+    queryFn: () => projectsModule.fetch.all(organisationId ?? ''),
     enabled: Boolean(organisationId),
   })
 
-export const useProject = (organisationId: string | null, projectId: string | null) =>
-  useQuery({
-    queryKey: projectKeys.detail(organisationId, projectId),
-    queryFn: () => fetchProject(organisationId ?? '', projectId ?? ''),
-    enabled: Boolean(organisationId && projectId),
-  })
+export const useProject = bindQuery(projectsModule, 'byId')
 
 export const useProjectSummary = (organisationId: string | null) =>
   useQuery({
     queryKey: projectKeys.summary(organisationId),
-    queryFn: () => fetchProjectSummary(organisationId ?? ''),
+    queryFn: () => projectsModule.fetch.summary(organisationId ?? ''),
     enabled: Boolean(organisationId),
   })
 
-export const useProjectMembers = (organisationId: string | null, projectId: string | null) =>
-  useQuery({
-    queryKey: projectKeys.members(organisationId, projectId),
-    queryFn: () => fetchProjectMembers(organisationId ?? '', projectId ?? ''),
-    enabled: Boolean(organisationId && projectId),
-  })
+export const useProjectMembers = bindQuery(projectsModule, 'members')
+export const useProjectTabs = bindQuery(projectsModule, 'tabs')
 
-export const useProjectTabs = (organisationId: string | null, projectId: string | null) =>
-  useQuery({
-    queryKey: projectKeys.tabs(organisationId, projectId),
-    queryFn: () => fetchProjectTabs(organisationId ?? '', projectId ?? ''),
-    enabled: Boolean(organisationId && projectId),
-  })
+export const useCreateProject = bindMutation(projectsModule, 'create')
 
-export const useCreateProject = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: ProjectInput) => createProject(input),
-    onSuccess: async (_project, input) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: projectKeys.all(input.organisation_id) }),
-        queryClient.invalidateQueries({ queryKey: projectKeys.summary(input.organisation_id) }),
-      ])
-    },
-  })
-}
-
+// The update writes the detail cache; it keeps the hand-rolled onSuccess
+// (the issue.ts pattern) with module.invalidates inlined.
 export const useUpdateProject = () => {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: ProjectUpdateInput) => updateProject(input),
+    mutationFn: (input: ProjectUpdateInput) => projectsModule.mutations.update(input),
     onSuccess: async (project, input) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: projectKeys.all(input.organisation_id) }),
-        queryClient.setQueryData(projectKeys.detail(input.organisation_id, project.id), project),
-      ])
+      queryClient.setQueryData(projectKeys.detail(input.organisation_id, project.id), project)
+      await Promise.all(
+        projectsModule.invalidates.update(input).map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      )
     },
   })
 }
 
-export const useUpsertProjectMember = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: ProjectMemberInput) => upsertProjectMember(input),
-    onSuccess: async (_member, input) => {
-      await queryClient.invalidateQueries({ queryKey: projectKeys.members(input.organisation_id, input.project_id) })
-    },
-  })
-}
-
-export const useRemoveProjectMember = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: removeProjectMember,
-    onSuccess: async (_result, input) => {
-      await queryClient.invalidateQueries({ queryKey: ['open-kb', 'projects', input.organisationId, 'members'] })
-    },
-  })
-}
-
-export const useAddProjectTab = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: ProjectTabInput) => addProjectTab(input),
-    onSuccess: async (_tab, input) => {
-      await queryClient.invalidateQueries({ queryKey: projectKeys.tabs(input.organisation_id, input.project_id) })
-    },
-  })
-}
-
-export const useUpdateProjectTab = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: ProjectTabUpdateInput) => updateProjectTab(input),
-    onSuccess: async (_tab, input) => {
-      await queryClient.invalidateQueries({ queryKey: projectKeys.tabs(input.organisation_id, input.project_id) })
-    },
-  })
-}
-
-export const useRemoveProjectTab = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: removeProjectTab,
-    onSuccess: async (_tab, input) => {
-      await queryClient.invalidateQueries({ queryKey: projectKeys.tabs(input.organisation_id, input.project_id) })
-    },
-  })
-}
+export const useUpsertProjectMember = bindMutation(projectsModule, 'upsertMember')
+export const useRemoveProjectMember = bindMutation(projectsModule, 'removeMember')
+export const useAddProjectTab = bindMutation(projectsModule, 'addTab')
+export const useUpdateProjectTab = bindMutation(projectsModule, 'updateTab')
+export const useRemoveProjectTab = bindMutation(projectsModule, 'removeTab')

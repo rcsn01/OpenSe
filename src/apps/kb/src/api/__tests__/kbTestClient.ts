@@ -42,7 +42,13 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
   issue_labels: {
     label: { table: 'labels', parent: 'label_id', child: 'id' },
   },
+  projects: {
+    team: { table: 'teams', parent: 'team_id', child: 'id' },
+  },
   team_members: {
+    profile: { table: 'profiles', parent: 'profile_id', child: 'id' },
+  },
+  project_members: {
     profile: { table: 'profiles', parent: 'profile_id', child: 'id' },
   },
   draft_issues: {

@@ -1,4 +1,5 @@
-import { db } from '../supabaseClient'
+// Projects (tables projects / project_members / project_tabs) — the per-project
+// reads, membership writes, and the tabs trio (plan §3.7 recipe).
 import type {
   OpenKbProfile,
   Project,
@@ -12,8 +13,11 @@ import type {
   ProjectUpdateInput,
 } from '../types'
 import { defaultProjectTabKeys, projectTabDefinitionByKey } from '../lib/projectTabs'
+import type { KbClient } from './client'
+import { liveRows, normalizeSingle, scoped, softDelete, unwrap } from './runtime'
+import { projectKeys } from './projects/kbKeys'
 
-const projectSelect = `
+const PROJECT_SELECT = `
   id,
   organisation_id,
   team_id,
@@ -28,7 +32,7 @@ const projectSelect = `
   team:teams!projects_team_id_fkey(id, name, slug, description_text, status, metadata)
 `
 
-const projectMemberSelect = `
+const PROJECT_MEMBER_SELECT = `
   id,
   organisation_id,
   project_id,
@@ -41,7 +45,7 @@ const projectMemberSelect = `
   profile:profiles(id, email, full_name, username, avatar_url)
 `
 
-const projectTabSelect = `
+const PROJECT_TAB_SELECT = `
   id,
   organisation_id,
   project_id,
@@ -59,11 +63,6 @@ const projectTabSelect = `
 const normalizeIdentifier = (value: string) =>
   value.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 12)
 
-const normalizeSingle = <T,>(value: T | T[] | null | undefined): T | null => {
-  if (!value) return null
-  return Array.isArray(value) ? (value[0] ?? null) : value
-}
-
 type ProjectRow = Omit<Project, 'team'> & {
   team?: Project['team'] | Project['team'][] | null
 }
@@ -77,158 +76,6 @@ export const buildProjectIdentifier = (name: string) => {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   const acronym = parts.map((part) => part[0]).join('')
   return normalizeIdentifier(acronym.length >= 2 ? acronym : name) || 'KB'
-}
-
-export const fetchProjects = async (organisationId: string): Promise<Project[]> => {
-  const { data, error } = await db
-    .from('projects')
-    .select(projectSelect)
-    .eq('organisation_id', organisationId)
-    .is('deleted_at', null)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: false })
-
-  if (error) throw error
-
-  return ((data ?? []) as unknown as ProjectRow[]).map(normalizeProject)
-}
-
-export const fetchProject = async (organisationId: string, projectId: string): Promise<Project> => {
-  const { data, error } = await db
-    .from('projects')
-    .select(projectSelect)
-    .eq('organisation_id', organisationId)
-    .eq('id', projectId)
-    .is('deleted_at', null)
-    .single()
-
-  if (error) throw error
-
-  return normalizeProject(data as unknown as ProjectRow)
-}
-
-export const createProject = async (input: ProjectInput): Promise<Project> => {
-  const payload = {
-    organisation_id: input.organisation_id,
-    team_id: input.team_id || null,
-    name: input.name.trim(),
-    identifier: normalizeIdentifier(input.identifier),
-    description_text: input.description_text?.trim() || null,
-  }
-
-  const { data, error } = await db
-    .from('projects')
-    .insert(payload)
-    .select(projectSelect)
-    .single()
-
-  if (error) throw error
-
-  return normalizeProject(data as unknown as ProjectRow)
-}
-
-export const updateProject = async ({ id, organisation_id, ...input }: ProjectUpdateInput): Promise<Project> => {
-  const payload = {
-    ...input,
-    name: input.name?.trim(),
-    description_text: input.description_text?.trim() || input.description_text,
-    team_id: input.team_id === undefined ? undefined : input.team_id || null,
-  }
-
-  const { data, error } = await db
-    .from('projects')
-    .update(payload)
-    .eq('organisation_id', organisation_id)
-    .eq('id', id)
-    .select(projectSelect)
-    .single()
-
-  if (error) throw error
-
-  return normalizeProject(data as unknown as ProjectRow)
-}
-
-export const fetchProjectSummary = async (
-  organisationId: string,
-): Promise<ProjectSummary> => {
-  const [projects, issues, cycles, modules] = await Promise.all([
-    db.from('projects').select('id', { count: 'exact', head: true }).eq('organisation_id', organisationId).is('deleted_at', null),
-    db.from('issues').select('id', { count: 'exact', head: true }).eq('organisation_id', organisationId).is('deleted_at', null),
-    db.from('cycles').select('id', { count: 'exact', head: true }).eq('organisation_id', organisationId).is('deleted_at', null),
-    db.from('modules').select('id', { count: 'exact', head: true }).eq('organisation_id', organisationId).is('deleted_at', null),
-  ])
-
-  const error = [projects.error, issues.error, cycles.error, modules.error].find(Boolean)
-  if (error) throw error
-
-  return {
-    project_count: projects.count ?? 0,
-    issue_count: issues.count ?? 0,
-    cycle_count: cycles.count ?? 0,
-    module_count: modules.count ?? 0,
-  }
-}
-
-export const fetchProjectMembers = async (
-  organisationId: string,
-  projectId: string,
-): Promise<ProjectMember[]> => {
-  const { data, error } = await db
-    .from('project_members')
-    .select(projectMemberSelect)
-    .eq('organisation_id', organisationId)
-    .eq('project_id', projectId)
-    .is('deleted_at', null)
-    .order('role', { ascending: true })
-    .order('created_at', { ascending: true })
-
-  if (error) throw error
-
-  return ((data ?? []) as Array<ProjectMember & { profile: OpenKbProfile | OpenKbProfile[] | null }>).map((row) => ({
-    ...row,
-    profile: normalizeSingle(row.profile),
-  }))
-}
-
-export const upsertProjectMember = async (input: ProjectMemberInput): Promise<ProjectMember> => {
-  const { data, error } = await db
-    .from('project_members')
-    .upsert(
-      {
-        organisation_id: input.organisation_id,
-        project_id: input.project_id,
-        profile_id: input.profile_id,
-        role: input.role,
-        deleted_at: null,
-      },
-      { onConflict: 'project_id,profile_id' },
-    )
-    .select(projectMemberSelect)
-    .single()
-
-  if (error) throw error
-
-  const item = data as unknown as ProjectMember & { profile: OpenKbProfile | OpenKbProfile[] | null }
-  return {
-    ...item,
-    profile: normalizeSingle(item.profile),
-  }
-}
-
-export const removeProjectMember = async ({
-  organisationId,
-  memberId,
-}: {
-  organisationId: string
-  memberId: string
-}) => {
-  const { error } = await db
-    .from('project_members')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('organisation_id', organisationId)
-    .eq('id', memberId)
-
-  if (error) throw error
 }
 
 export const defaultProjectTabsForProject = (
@@ -253,70 +100,185 @@ export const defaultProjectTabsForProject = (
     }
   })
 
-export const fetchProjectTabs = async (
-  organisationId: string,
-  projectId: string,
-): Promise<ProjectTab[]> => {
-  const { data, error } = await db
-    .from('project_tabs')
-    .select(projectTabSelect)
-    .eq('organisation_id', organisationId)
-    .eq('project_id', projectId)
-    .is('deleted_at', null)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: true })
-
-  if (error) throw error
-
-  const tabs = (data ?? []) as unknown as ProjectTab[]
-  return tabs.length > 0 ? tabs : defaultProjectTabsForProject(organisationId, projectId)
-}
-
-export const addProjectTab = async (input: ProjectTabInput): Promise<ProjectTab> => {
-  const payload = {
-    organisation_id: input.organisation_id,
-    project_id: input.project_id,
-    tab_key: input.tab_key,
-    label: input.label.trim(),
-    sort_order: input.sort_order ?? 0,
-    metadata: input.metadata ?? {},
+export const createProjectsModule = (client: KbClient) => {
+  const keys = {
+    byId: projectKeys.detail,
+    members: projectKeys.members,
+    tabs: projectKeys.tabs,
   }
 
-  const { data, error } = await db
-    .from('project_tabs')
-    .insert(payload)
-    .select(projectTabSelect)
-    .single()
+  const fetch = {
+    all: async (organisationId: string): Promise<Project[]> => {
+      const rows = (await unwrap(
+        liveRows(scoped(client.from('projects').select(PROJECT_SELECT), organisationId))
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: false }),
+      )) as unknown as ProjectRow[]
+      return rows.map(normalizeProject)
+    },
+    byId: async (organisationId: string, projectId: string): Promise<Project> => {
+      const row = (await unwrap(
+        liveRows(scoped(client.from('projects').select(PROJECT_SELECT), organisationId).eq('id', projectId)).single(),
+      )) as unknown as ProjectRow
+      return normalizeProject(row)
+    },
+    summary: async (organisationId: string): Promise<ProjectSummary> => {
+      const [projects, issues, cycles, modules] = await Promise.all([
+        liveRows(scoped(client.from('projects').select('id', { count: 'exact', head: true }), organisationId)),
+        liveRows(scoped(client.from('issues').select('id', { count: 'exact', head: true }), organisationId)),
+        liveRows(scoped(client.from('cycles').select('id', { count: 'exact', head: true }), organisationId)),
+        liveRows(scoped(client.from('modules').select('id', { count: 'exact', head: true }), organisationId)),
+      ])
 
-  if (error) throw error
+      const error = [projects.error, issues.error, cycles.error, modules.error].find(Boolean)
+      if (error) throw error
 
-  return data as unknown as ProjectTab
-}
-
-export const updateProjectTab = async ({
-  id,
-  organisation_id,
-  project_id,
-  ...input
-}: ProjectTabUpdateInput): Promise<ProjectTab> => {
-  const payload = {
-    ...input,
-    label: input.label?.trim(),
+      return {
+        project_count: projects.count ?? 0,
+        issue_count: issues.count ?? 0,
+        cycle_count: cycles.count ?? 0,
+        module_count: modules.count ?? 0,
+      }
+    },
+    members: async (organisationId: string, projectId: string): Promise<ProjectMember[]> => {
+      const rows = (await unwrap(
+        liveRows(
+          scoped(client.from('project_members').select(PROJECT_MEMBER_SELECT), organisationId).eq(
+            'project_id',
+            projectId,
+          ),
+        )
+          .order('role', { ascending: true })
+          .order('created_at', { ascending: true }),
+      )) as Array<ProjectMember & { profile: OpenKbProfile | OpenKbProfile[] | null }>
+      return rows.map((row) => ({ ...row, profile: normalizeSingle(row.profile) }))
+    },
+    tabs: async (organisationId: string, projectId: string): Promise<ProjectTab[]> => {
+      const rows = (await unwrap(
+        liveRows(
+          scoped(client.from('project_tabs').select(PROJECT_TAB_SELECT), organisationId).eq('project_id', projectId),
+        )
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true }),
+      )) as unknown as ProjectTab[]
+      return rows.length > 0 ? rows : defaultProjectTabsForProject(organisationId, projectId)
+    },
   }
 
-  const { data, error } = await db
-    .from('project_tabs')
-    .update(payload)
-    .eq('organisation_id', organisation_id)
-    .eq('project_id', project_id)
-    .eq('id', id)
-    .select(projectTabSelect)
-    .single()
+  const mutations = {
+    create: async (input: ProjectInput): Promise<Project> => {
+      const payload = {
+        organisation_id: input.organisation_id,
+        team_id: input.team_id || null,
+        name: input.name.trim(),
+        identifier: normalizeIdentifier(input.identifier),
+        description_text: input.description_text?.trim() || null,
+      }
 
-  if (error) throw error
+      const row = (await unwrap(
+        client.from('projects').insert(payload).select(PROJECT_SELECT).single(),
+      )) as unknown as ProjectRow
+      return normalizeProject(row)
+    },
+    update: async ({ id, organisation_id, ...input }: ProjectUpdateInput): Promise<Project> => {
+      const payload = {
+        ...input,
+        name: input.name?.trim(),
+        description_text: input.description_text?.trim() || input.description_text,
+        team_id: input.team_id === undefined ? undefined : input.team_id || null,
+      }
 
-  return data as unknown as ProjectTab
+      const row = (await unwrap(
+        client
+          .from('projects')
+          .update(payload)
+          .eq('organisation_id', organisation_id)
+          .eq('id', id)
+          .select(PROJECT_SELECT)
+          .single(),
+      )) as unknown as ProjectRow
+      return normalizeProject(row)
+    },
+    upsertMember: async (input: ProjectMemberInput): Promise<ProjectMember> => {
+      const row = (await unwrap(
+        client
+          .from('project_members')
+          .upsert(
+            {
+              organisation_id: input.organisation_id,
+              project_id: input.project_id,
+              profile_id: input.profile_id,
+              role: input.role,
+              deleted_at: null,
+            },
+            { onConflict: 'project_id,profile_id' },
+          )
+          .select(PROJECT_MEMBER_SELECT)
+          .single(),
+      )) as ProjectMember & { profile: OpenKbProfile | OpenKbProfile[] | null }
+      return { ...row, profile: normalizeSingle(row.profile) }
+    },
+    removeMember: ({ organisationId, memberId }: { organisationId: string; memberId: string }) =>
+      softDelete(client, 'project_members', organisationId, memberId),
+    addTab: async (input: ProjectTabInput): Promise<ProjectTab> => {
+      const payload = {
+        organisation_id: input.organisation_id,
+        project_id: input.project_id,
+        tab_key: input.tab_key,
+        label: input.label.trim(),
+        sort_order: input.sort_order ?? 0,
+        metadata: input.metadata ?? {},
+      }
+
+      const row = await unwrap(client.from('project_tabs').insert(payload).select(PROJECT_TAB_SELECT).single())
+      return row as unknown as ProjectTab
+    },
+    updateTab: async ({
+      id,
+      organisation_id,
+      project_id,
+      ...input
+    }: ProjectTabUpdateInput): Promise<ProjectTab> => {
+      const payload = {
+        ...input,
+        label: input.label?.trim(),
+      }
+
+      const row = await unwrap(
+        client
+          .from('project_tabs')
+          .update(payload)
+          .eq('organisation_id', organisation_id)
+          .eq('project_id', project_id)
+          .eq('id', id)
+          .select(PROJECT_TAB_SELECT)
+          .single(),
+      )
+      return row as unknown as ProjectTab
+    },
+    // Tab removal routes through updateTab: same table, same match, plus a
+    // select-back that fails loudly when nothing matched.
+    removeTab: (input: Pick<ProjectTabUpdateInput, 'id' | 'organisation_id' | 'project_id'>) =>
+      mutations.updateTab({ ...input, deleted_at: new Date().toISOString() }),
+  }
+
+  const invalidates = {
+    create: (input: ProjectInput) => [projectKeys.all(input.organisation_id), projectKeys.summary(input.organisation_id)],
+    update: (input: ProjectUpdateInput) => [projectKeys.all(input.organisation_id)],
+    upsertMember: (input: ProjectMemberInput) => [
+      projectKeys.members(input.organisation_id, input.project_id),
+    ],
+    removeMember: (input: { organisationId: string; memberId: string }) => [
+      projectKeys.membersRoot(input.organisationId),
+    ],
+    addTab: (input: ProjectTabInput) => [projectKeys.tabs(input.organisation_id, input.project_id)],
+    updateTab: (input: ProjectTabUpdateInput) => [
+      projectKeys.tabs(input.organisation_id, input.project_id),
+    ],
+    removeTab: (input: Pick<ProjectTabUpdateInput, 'id' | 'organisation_id' | 'project_id'>) => [
+      projectKeys.tabs(input.organisation_id, input.project_id),
+    ],
+  }
+
+  return { keys, fetch, mutations, invalidates }
 }
-
-export const removeProjectTab = async (input: Pick<ProjectTabUpdateInput, 'id' | 'organisation_id' | 'project_id'>) =>
-  updateProjectTab({ ...input, deleted_at: new Date().toISOString() })

@@ -31,5 +31,9 @@ describe('projectKeys', () => {
 
     expect(projectKeys.summary('org-1')).toEqual(['open-kb', 'project-summary', 'org-1'])
     expect(projectKeys.summary(null)).toEqual(['open-kb', 'project-summary', null])
+
+    // The sweep factory equals the raw literal useRemoveProjectMember used to inline.
+    expect(projectKeys.membersRoot('org-1')).toEqual(['open-kb', 'projects', 'org-1', 'members'])
+    expect(projectKeys.membersRoot(null)).toEqual(['open-kb', 'projects', null, 'members'])
   })
 })

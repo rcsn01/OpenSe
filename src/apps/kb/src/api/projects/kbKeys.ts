@@ -11,4 +11,7 @@ export const projectKeys = {
   tabs: (organisationId: string | null, projectId: string | null) =>
     ['open-kb', 'projects', organisationId, 'tabs', projectId] as const,
   summary: (organisationId: string | null) => ['open-kb', 'project-summary', organisationId] as const,
+  // The org-wide sweep today's useRemoveProjectMember invalidates as a raw literal.
+  membersRoot: (organisationId: string | null) =>
+    ['open-kb', 'projects', organisationId, 'members'] as const,
 }
