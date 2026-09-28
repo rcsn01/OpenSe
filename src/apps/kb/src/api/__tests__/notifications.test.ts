@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createKbTestClient } from './kbTestClient'
 import { createNotificationsModule } from '../notifications'
+import type { KbRow } from '../client'
 
 const ORG = 'org-1'
 
 describe('notifications concept', () => {
   it('fetch.list scopes to org+profile, live rows, newest first, capped at 100', async () => {
-    const rows = Array.from({ length: 105 }, (_, index) => ({
+    const rows: KbRow[] = Array.from({ length: 105 }, (_, index) => ({
       id: `n${index}`,
       organisation_id: ORG,
       profile_id: 'u1',
