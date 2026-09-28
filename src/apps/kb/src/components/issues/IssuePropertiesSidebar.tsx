@@ -2,8 +2,6 @@ import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { Badge, Button, Input, Select } from '@repo/ui'
 import { AtSign, Bell, Download, Paperclip, Plus, ThumbsUp, Trash2, X } from 'lucide-react'
 import type {
-  Cycle,
-  CycleIssueLink,
   EstimatePoint,
   Issue,
   IssueAssignee,
@@ -21,9 +19,11 @@ import type {
 import { formatFileSize } from '../../lib/fileFormatting'
 import { formatLongDate } from '../../lib/dateFormatting'
 import { formatProfileName } from '../../lib/profileFormatting'
+import { useCycleLinksConcern } from './issue-detail/concerns/cycleLinksConcern'
 
 export const IssuePropertiesSidebar = ({
   issue,
+  organisationId,
   subscribers,
   attachments,
   attachmentsLoading,
@@ -31,17 +31,14 @@ export const IssuePropertiesSidebar = ({
   estimatePointId,
   teams,
   teamId,
-  cycleLinks,
   moduleLinks,
   assignees,
   mentions,
   labelLinks,
-  availableCycles,
   availableModules,
   availableAssignees,
   availableMentions,
   availableLabels,
-  selectedCycleId,
   selectedModuleId,
   selectedAssigneeId,
   selectedMentionId,
@@ -67,15 +64,12 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile,
   onUploadAttachment,
   onRemoveAttachment,
-  onSelectedCycleIdChange,
   onSelectedModuleIdChange,
   onSelectedAssigneeIdChange,
   onSelectedMentionIdChange,
   onSelectedLabelIdChange,
   onNewLabelColorChange,
   onNewLabelNameChange,
-  onAddCycle,
-  onRemoveCycle,
   onAddModule,
   onRemoveModule,
   onAddAssignee,
@@ -87,6 +81,7 @@ export const IssuePropertiesSidebar = ({
   onRemoveLabel,
 }: {
   issue: Issue
+  organisationId: string
   subscribers: IssueSubscriber[]
   attachments: IssueAttachment[]
   attachmentsLoading: boolean
@@ -94,17 +89,14 @@ export const IssuePropertiesSidebar = ({
   estimatePointId: string
   teams: OpenKbTeam[]
   teamId: string
-  cycleLinks: CycleIssueLink[]
   moduleLinks: ModuleIssueLink[]
   assignees: IssueAssignee[]
   mentions: IssueMention[]
   labelLinks: IssueLabelLink[]
-  availableCycles: Cycle[]
   availableModules: ProjectModule[]
   availableAssignees: OrganisationMemberProfile[]
   availableMentions: OrganisationMemberProfile[]
   availableLabels: IssueLabel[]
-  selectedCycleId: string
   selectedModuleId: string
   selectedAssigneeId: string
   selectedMentionId: string
@@ -130,15 +122,12 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile: (event: ChangeEvent<HTMLInputElement>) => void
   onUploadAttachment: (event: FormEvent<HTMLFormElement>) => void
   onRemoveAttachment: (attachmentId: string, storagePath?: string | null) => void
-  onSelectedCycleIdChange: (value: string) => void
   onSelectedModuleIdChange: (value: string) => void
   onSelectedAssigneeIdChange: (value: string) => void
   onSelectedMentionIdChange: (value: string) => void
   onSelectedLabelIdChange: (value: string) => void
   onNewLabelColorChange: (value: string) => void
   onNewLabelNameChange: (value: string) => void
-  onAddCycle: () => void
-  onRemoveCycle: (linkId: string) => void
   onAddModule: () => void
   onRemoveModule: (linkId: string) => void
   onAddAssignee: () => void
@@ -286,17 +275,7 @@ export const IssuePropertiesSidebar = ({
         ]}
       />
     </div>
-    <SidebarLinkGroup
-      title="Cycles"
-      emptyLabel="None"
-      selectedId={selectedCycleId}
-      addLabel={availableCycles.length === 0 ? 'No cycles' : 'Add cycle'}
-      items={cycleLinks.map((link) => ({ id: link.id, label: link.cycle?.name ?? 'Unknown cycle' }))}
-      options={availableCycles.map((cycle) => ({ value: cycle.id, label: cycle.name }))}
-      onSelectedIdChange={onSelectedCycleIdChange}
-      onAdd={onAddCycle}
-      onRemove={onRemoveCycle}
-    />
+    <CyclesSidebarGroup issue={issue} organisationId={organisationId} />
     <SidebarLinkGroup
       title="Modules"
       emptyLabel="None"
@@ -385,6 +364,24 @@ export const IssuePropertiesSidebar = ({
     </div>
   </aside>
 )
+
+const CyclesSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
+  const cycles = useCycleLinksConcern(issue, organisationId)
+
+  return (
+    <SidebarLinkGroup
+      title="Cycles"
+      emptyLabel="None"
+      selectedId={cycles.selectedId}
+      addLabel={cycles.available.length === 0 ? 'No cycles' : 'Add cycle'}
+      items={cycles.labeledItems}
+      options={cycles.labeledOptions}
+      onSelectedIdChange={cycles.setSelectedId}
+      onAdd={cycles.addSelected}
+      onRemove={cycles.removeItem}
+    />
+  )
+}
 
 const SidebarLinkGroup = ({
   title,
