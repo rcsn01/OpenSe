@@ -526,42 +526,43 @@ export const installOpenKbMockSupabase = async (page: Page) => {
     await route.fulfill(json({ ...currentUser, user: currentUser }));
   });
 
-  await page.route('**/rest/v1/rpc/public_deploy_board_issues**', async (route) => {
+  // The public board page reads through the open-kb-public-deploy-board Edge
+  // Function (supabase/functions/open-kb-public-deploy-board), which resolves
+  // the board and its issues in one { board, issues } response.
+  await page.route('**/functions/v1/open-kb-public-deploy-board', async (route) => {
     if (await continuePreflight(route)) return;
-    await route.fulfill(json([{
-      issue_id: ISSUE_ID,
-      project_id: PROJECT_ID,
-      sequence_id: issue.sequence_id,
-      title: issue.title,
-      description_text: issue.description_text,
-      priority: issue.priority,
-      state_id: STATE_ID,
-      state_name: state.name,
-      state_group_key: state.group_key,
-      state_color: state.color,
-      start_date: null,
-      target_date: null,
-      completed_at: null,
-      created_at: now,
-      updated_at: now,
-    }]));
-  });
-
-  await page.route('**/rest/v1/rpc/public_deploy_board**', async (route) => {
-    if (await continuePreflight(route)) return;
-    await route.fulfill(json([{
-      board_id: '11110000-0000-4000-8000-00000000e2b0',
-      organisation_id: ORG_ID,
-      project_id: PROJECT_ID,
-      slug: 'okb-e2e-board',
-      title: 'Open-KB public board',
-      description_text: 'Mock public board.',
-      status: 'active',
-      payload: {},
-      project_name: project.name,
-      project_identifier: project.identifier,
-      project_description_text: project.description_text,
-    }]));
+    await route.fulfill(json({
+      board: {
+        board_id: '11110000-0000-4000-8000-00000000e2b0',
+        organisation_id: ORG_ID,
+        project_id: PROJECT_ID,
+        slug: 'okb-e2e-board',
+        title: 'Open-KB public board',
+        description_text: 'Mock public board.',
+        status: 'active',
+        payload: {},
+        project_name: project.name,
+        project_identifier: project.identifier,
+        project_description_text: project.description_text,
+      },
+      issues: [{
+        issue_id: ISSUE_ID,
+        project_id: PROJECT_ID,
+        sequence_id: issue.sequence_id,
+        title: issue.title,
+        description_text: issue.description_text,
+        priority: issue.priority,
+        state_id: STATE_ID,
+        state_name: state.name,
+        state_group_key: state.group_key,
+        state_color: state.color,
+        start_date: null,
+        target_date: null,
+        completed_at: null,
+        created_at: now,
+        updated_at: now,
+      }],
+    }));
   });
 
   await page.route('**/rest/v1/**', async (route) => {
