@@ -28,7 +28,7 @@ vi.mock('../../../../api/issues/concepts/issue', () => ({
 
 // The client seam constructs a Supabase client at import time; the double never touches
 // it, so an inert object is enough here.
-vi.mock('../../../../api/issues/client', () => ({ kbClient: {} }))
+vi.mock('../../../../api/client', () => ({ kbClient: {} }))
 
 import { useCreateIssue, useUpdateIssue } from '../issue'
 

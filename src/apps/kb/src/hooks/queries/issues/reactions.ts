@@ -1,6 +1,6 @@
 import { createReactionsModule } from '../../../api/issues/concepts/reactions'
-import { kbClient } from '../../../api/issues/client'
-import { bindMutation, bindQuery } from './bindings'
+import { kbClient } from '../../../api/client'
+import { bindMutation, bindQuery } from '../bindings'
 
 const reactionsModule = createReactionsModule(kbClient)
 

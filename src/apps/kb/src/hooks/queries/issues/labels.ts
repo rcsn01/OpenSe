@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { createLabelsModule } from '../../../api/issues/concepts/labels'
-import { kbClient } from '../../../api/issues/client'
+import { kbClient } from '../../../api/client'
 import { issueKeys } from '../../../api/issues/kbKeys'
-import { bindMutation } from './bindings'
+import { bindMutation } from '../bindings'
 
 const labelsModule = createLabelsModule(kbClient)
 

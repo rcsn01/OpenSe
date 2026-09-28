@@ -1,8 +1,8 @@
 // External issue links (plan §4: links concept).
 import type { IssueExternalLink, IssueLinkType } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ISSUE_LINK_SELECT = `
   id,

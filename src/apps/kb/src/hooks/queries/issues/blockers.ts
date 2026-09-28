@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { createBlockersModule } from '../../../api/issues/concepts/blockers'
-import { kbClient } from '../../../api/issues/client'
+import { kbClient } from '../../../api/client'
 import { issueKeys } from '../../../api/issues/kbKeys'
-import { bindMutation, bindQuery } from './bindings'
+import { bindMutation, bindQuery } from '../bindings'
 
 const blockersModule = createBlockersModule(kbClient)
 

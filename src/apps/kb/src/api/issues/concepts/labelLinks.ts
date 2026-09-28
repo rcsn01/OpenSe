@@ -1,8 +1,8 @@
 // Issue↔label links (table issue_labels) with embedded label projection (plan §4: labelLinks concept).
 import type { IssueLabel, IssueLabelLink } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, journalIssueActivity, liveRows, normalizeSingle, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, journalIssueActivity, liveRows, normalizeSingle, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ISSUE_LABEL_SELECT = `
   id,

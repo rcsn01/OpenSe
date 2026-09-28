@@ -1,8 +1,8 @@
 // Issue votes (plan §4: votes concept).
 import type { IssueVote } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ISSUE_VOTE_SELECT = `
   id,

@@ -2,8 +2,8 @@
 // organisation_members lives in the public schema and scopes by org_id, not organisation_id —
 // the client seam routes it to the default-schema client.
 import type { OpenKbProfile, OrganisationMemberProfile } from '../../../types'
-import type { KbClient, KbRow } from '../client'
-import { normalizeSingle, unwrap } from '../runtime'
+import type { KbClient, KbRow } from '../../client'
+import { normalizeSingle, unwrap } from '../../runtime'
 
 interface MemberRow {
   user_id: string

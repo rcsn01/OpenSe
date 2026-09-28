@@ -1,8 +1,8 @@
 // Issue assignees with profile enrichment — single-issue, project and batched fetches (plan §4: assignees concept).
 import type { IssueAssignee, OpenKbProfile } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, journalIssueActivity, liveRows, profilesById, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, journalIssueActivity, liveRows, profilesById, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ASSIGNEE_SELECT = 'id, organisation_id, project_id, issue_id, profile_id'
 

@@ -1,6 +1,6 @@
 import { createSubscribersModule } from '../../../api/issues/concepts/subscribers'
-import { kbClient } from '../../../api/issues/client'
-import { bindMutation, bindQuery } from './bindings'
+import { kbClient } from '../../../api/client'
+import { bindMutation, bindQuery } from '../bindings'
 
 const subscribersModule = createSubscribersModule(kbClient)
 

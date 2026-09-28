@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { IssueFilters, IssueInput, IssueUpdateInput } from '../../../types'
 import { createIssueModule } from '../../../api/issues/concepts/issue'
-import { kbClient } from '../../../api/issues/client'
+import { kbClient } from '../../../api/client'
 import { issueKeys } from '../../../api/issues/kbKeys'
-import { bindQuery } from './bindings'
+import { bindQuery } from '../bindings'
 
 const issueModule = createIssueModule(kbClient)
 

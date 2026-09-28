@@ -1,8 +1,8 @@
 // Issue blockers, single-issue and batched fetches (plan §4: blockers concept).
 import type { Issue, IssueBlocker } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, issuesById, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, issuesById, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ISSUE_BLOCKER_SELECT = `
   id,

@@ -1,8 +1,8 @@
 // State definitions (table states) — org-wide with optional project scoping (plan §4: states concept).
 import type { IssueState, IssueStateInput } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { liveRows, scoped, unwrap } from '../runtime'
+import { liveRows, scoped, unwrap } from '../../runtime'
 
 export const STATE_SELECT = 'id, organisation_id, project_id, name, group_key, color, sort_order, is_default'
 

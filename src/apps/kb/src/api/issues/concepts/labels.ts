@@ -1,8 +1,8 @@
 // Label definitions (table labels) — org-wide with optional project scoping (plan §4: labels concept).
 import type { IssueLabel, IssueLabelInput } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { liveRows, scoped, unwrap } from '../runtime'
+import { liveRows, scoped, unwrap } from '../../runtime'
 
 export const LABEL_SELECT = 'id, organisation_id, project_id, name, color, parent_id'
 

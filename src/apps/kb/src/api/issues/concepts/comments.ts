@@ -1,8 +1,8 @@
 // Issue comments (plan §4: comments concept).
 import type { IssueComment, IssueCommentInput } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, journalIssueActivity, liveRows, scoped, unwrap } from '../runtime'
+import { fireAndForget, journalIssueActivity, liveRows, scoped, unwrap } from '../../runtime'
 
 export const ISSUE_COMMENT_SELECT = `
   id,

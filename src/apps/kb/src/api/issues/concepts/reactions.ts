@@ -1,8 +1,8 @@
 // Reactions on issues and on comments (plan §4: reactions concept).
 import type { CommentReaction, IssueReaction } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ISSUE_REACTION_SELECT = `
   id,

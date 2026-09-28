@@ -1,9 +1,9 @@
 // Issue activity journal reads with actor profile enrichment (plan §4: activities concept).
 import type { IssueActivity } from '../../../types'
-import type { KbClient, KbRow } from '../client'
-import { ISSUE_ACTIVITY_SELECT } from '../runtime'
+import type { KbClient, KbRow } from '../../client'
+import { ISSUE_ACTIVITY_SELECT } from '../../runtime'
 import { issueKeys } from '../kbKeys'
-import { liveRows, profilesById, scoped, unwrap } from '../runtime'
+import { liveRows, profilesById, scoped, unwrap } from '../../runtime'
 
 const toActivityRow = (row: KbRow): Omit<IssueActivity, 'actor_profile'> => row as unknown as Omit<IssueActivity, 'actor_profile'>
 

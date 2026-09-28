@@ -245,4 +245,135 @@ describe('kbTestClient', () => {
     const anonymous = createKbTestClient()
     expect(await anonymous.currentUser()).toBeNull()
   })
+
+  it('returns exact counts and honours head selects', async () => {
+    const client = createKbTestClient({
+      tables: {
+        issues: [
+          { id: 'i1', organisation_id: ORG, deleted_at: null },
+          { id: 'i2', organisation_id: ORG, deleted_at: null },
+          { id: 'i3', organisation_id: ORG, deleted_at: '2026-01-01' },
+          { id: 'i4', organisation_id: 'org-2', deleted_at: null },
+        ],
+      },
+    })
+
+    const head = await client
+      .from('issues')
+      .select('id', { count: 'exact', head: true })
+      .eq('organisation_id', ORG)
+      .is('deleted_at', null)
+    expect(head.data).toBeNull()
+    expect(head.count).toBe(2)
+
+    const counted = await client
+      .from('issues')
+      .select('id', { count: 'exact' })
+      .eq('organisation_id', ORG)
+      .is('deleted_at', null)
+    expect(counted.count).toBe(2)
+    expect((counted.data ?? []).map((row) => row.id)).toEqual(['i1', 'i2'])
+
+    const uncounted = await client
+      .from('issues')
+      .select('id')
+      .eq('organisation_id', ORG)
+      .is('deleted_at', null)
+    expect(uncounted.count).toBeUndefined()
+
+    const headOnly = await client.from('issues').select('id', { head: true }).eq('organisation_id', ORG)
+    expect(headOnly.data).toBeNull()
+    expect(headOnly.count).toBeUndefined()
+  })
+
+  it('upserts on declared onConflict indexes and throws on undeclared ones', async () => {
+    const client = createKbTestClient({
+      tables: {
+        project_members: [
+          { id: 'pm1', organisation_id: ORG, project_id: 'p1', profile_id: 'u1', role: 'member', deleted_at: null },
+          { id: 'pm2', organisation_id: ORG, project_id: 'p1', profile_id: 'u2', role: 'member', deleted_at: null },
+          { id: 'pm3', organisation_id: ORG, project_id: 'p2', profile_id: 'u1', role: 'member', deleted_at: '2026-01-01' },
+        ],
+      },
+      uniqueIndexes: { project_members: [['project_id', 'profile_id']] },
+    })
+
+    const upsert = await client
+      .from('project_members')
+      .upsert({ organisation_id: ORG, project_id: 'p1', profile_id: 'u1', role: 'admin' }, { onConflict: 'project_id,profile_id' })
+      .select('id, role')
+      .single()
+    expect(upsert.data?.role).toBe('admin')
+    expect(upsert.data?.id).toMatch(/^gen-\d+$/)
+    expect(client.tables.project_members).toHaveLength(3)
+    expect(client.tables.project_members.filter((row) => row.project_id === 'p1' && row.profile_id === 'u1')).toHaveLength(1)
+
+    // The live-only matcher does not touch soft-deleted duplicates — a real
+    // total UNIQUE constraint would, so tests for such tables must not seed them.
+    const revived = await client
+      .from('project_members')
+      .upsert({ organisation_id: ORG, project_id: 'p2', profile_id: 'u1', role: 'admin' }, { onConflict: 'project_id,profile_id' })
+      .select('id')
+      .single()
+    expect(revived.error).toBeNull()
+    expect(client.tables.project_members).toHaveLength(4)
+
+    await expect(
+      (async () => {
+        await client.from('project_members').upsert({ id: 'x', organisation_id: ORG }, { onConflict: 'profile_id' }).select('id')
+      })(),
+    ).rejects.toThrow('undeclared unique index "profile_id"')
+  })
+
+  it('orders nulls per Postgres defaults and explicit nullsFirst', async () => {
+    const client = createKbTestClient({
+      tables: {
+        issues: [
+          { id: 'i1', organisation_id: ORG, target_date: '2026-01-02', deleted_at: null },
+          { id: 'i2', organisation_id: ORG, target_date: null, deleted_at: null },
+          { id: 'i3', organisation_id: ORG, target_date: '2026-01-01', deleted_at: null },
+        ],
+      },
+    })
+
+    // Postgres default: ASC → NULLS LAST
+    const ascending = await client.from('issues').select('id').eq('organisation_id', ORG).order('target_date')
+    expect((ascending.data ?? []).map((row) => row.id)).toEqual(['i3', 'i1', 'i2'])
+
+    // Postgres default: DESC → NULLS FIRST
+    const descending = await client
+      .from('issues')
+      .select('id')
+      .eq('organisation_id', ORG)
+      .order('target_date', { ascending: false })
+    expect((descending.data ?? []).map((row) => row.id)).toEqual(['i2', 'i1', 'i3'])
+
+    // Explicit nullsFirst overrides the direction default
+    const nullsFirst = await client
+      .from('issues')
+      .select('id')
+      .eq('organisation_id', ORG)
+      .order('target_date', { ascending: true, nullsFirst: true })
+    expect((nullsFirst.data ?? []).map((row) => row.id)).toEqual(['i2', 'i3', 'i1'])
+  })
+
+  it('serves seeded rpc handlers and throws on undeclared names', async () => {
+    const client = createKbTestClient({
+      rpcHandlers: {
+        get_project_workflow_rules: (args) => ({ data: { echoed: args ?? null }, error: null }),
+      },
+      functions: {
+        'public-board': (args) => ({ data: { echoed: args?.body ?? null }, error: null }),
+      },
+    })
+
+    const rpc = await client.rpc('get_project_workflow_rules', { organisation_id: ORG, project_id: 'p1' })
+    expect(rpc.data).toEqual({ echoed: { organisation_id: ORG, project_id: 'p1' } })
+
+    const invoked = await client.functions.invoke('public-board', { body: { slug: 'alpha' } })
+    expect(invoked.data).toEqual({ echoed: { slug: 'alpha' } })
+
+    await expect(client.rpc('mystery_fn')).rejects.toThrow('undeclared rpc "mystery_fn"')
+    await expect(client.functions.invoke('mystery-board')).rejects.toThrow('undeclared function "mystery-board"')
+  })
 })

@@ -1,6 +1,6 @@
 import { createLabelLinksModule } from '../../../api/issues/concepts/labelLinks'
-import { kbClient } from '../../../api/issues/client'
-import { bindMutation, bindQuery } from './bindings'
+import { kbClient } from '../../../api/client'
+import { bindMutation, bindQuery } from '../bindings'
 
 const labelLinksModule = createLabelLinksModule(kbClient)
 

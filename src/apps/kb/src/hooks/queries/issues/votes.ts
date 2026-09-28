@@ -1,6 +1,6 @@
 import { createVotesModule } from '../../../api/issues/concepts/votes'
-import { kbClient } from '../../../api/issues/client'
-import { bindMutation, bindQuery } from './bindings'
+import { kbClient } from '../../../api/client'
+import { bindMutation, bindQuery } from '../bindings'
 
 const votesModule = createVotesModule(kbClient)
 

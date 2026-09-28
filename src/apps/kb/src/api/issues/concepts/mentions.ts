@@ -1,6 +1,6 @@
 // Issue mentions with profile enrichment and direct mention notification (plan §4: mentions concept).
 import type { IssueMention } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
 import {
   fireAndForget,
@@ -11,7 +11,7 @@ import {
   scoped,
   softDelete,
   unwrap,
-} from '../runtime'
+} from '../../runtime'
 
 export const ISSUE_MENTION_SELECT = `
   id,

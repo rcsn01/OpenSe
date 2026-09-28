@@ -1,5 +1,5 @@
-// The Issue store's client seam. Concept modules import this, never supabaseClient.
-import { db, supabase } from '../../supabaseClient'
+// The kb data layer's client seam. Concept modules import this, never supabaseClient.
+import { db, supabase } from '../supabaseClient'
 
 export interface KbError {
   message: string
@@ -11,11 +11,13 @@ export interface KbError {
 export interface KbResult<T> {
   data: T | null
   error: KbError | null
+  count?: number | null
 }
 
 export type KbRow = Record<string, unknown>
 
 export type KbTable =
+  // Issue store tables
   | 'issues'
   | 'issue_comments'
   | 'issue_activities'
@@ -37,15 +39,46 @@ export type KbTable =
   | 'user_notification_preferences'
   | 'cycle_issues'
   | 'module_issues'
+  // Concept-module tables
+  | 'projects'
+  | 'project_members'
+  | 'project_tabs'
+  | 'cycles'
+  | 'modules'
+  | 'estimate_points'
+  | 'user_favorites'
+  | 'user_recent_visits'
+  | 'draft_issues'
+  | 'teams'
+  | 'team_members'
+  | 'feature_flags'
+  | 'app_permissions'
+  | 'roles'
+  | 'role_permissions'
+  | 'api_tokens'
+  | 'webhooks'
+  | 'webhook_logs'
+  | 'organisation_integrations'
+  | 'github_repositories'
+  | 'github_repository_syncs'
+  | 'github_comment_syncs'
+  | 'slack_project_syncs'
+  | 'project_deploy_boards'
+  | 'workflow_rules'
+  | 'workflow_rule_actions'
+  | 'intake_issues'
+  // A kb-schema view: PostgREST serves views through the same from().
+  | 'my_permissions'
+  // Public-schema tables read by kb concept modules.
   | 'profiles'
   | 'organisation_members'
 
-// Thenable PostgREST-shaped builder. This is the closed method set the Issue store
-// uses today (plan §3.1): select/eq/in/is(null)/or/order/single/maybeSingle/insert/
-// update plus the filter engine's lt/gte/lte. `limit`/`upsert`/`delete` exist only for
-// the sibling-module adoption planned in §8 — no Issue concept calls them.
+// Thenable PostgREST-shaped builder. This is the closed method set the kb data
+// layer uses: select (with count/head), eq/in/is(null)/or, the filter engine's
+// lt/gte/lte, order (with nulls-first), limit, single/maybeSingle, and the write
+// verbs insert/update/upsert(onConflict)/delete.
 export interface KbBuilder extends PromiseLike<KbResult<KbRow[]>> {
-  select(columns: string): KbBuilder
+  select(columns: string, opts?: { count?: 'exact'; head?: boolean }): KbBuilder
   eq(column: string, value: unknown): KbBuilder
   in(column: string, values: readonly unknown[]): KbBuilder
   is(column: string, value: null): KbBuilder
@@ -53,7 +86,7 @@ export interface KbBuilder extends PromiseLike<KbResult<KbRow[]>> {
   lt(column: string, value: unknown): KbBuilder
   gte(column: string, value: unknown): KbBuilder
   lte(column: string, value: unknown): KbBuilder
-  order(column: string, options?: { ascending?: boolean }): KbBuilder
+  order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }): KbBuilder
   limit(count: number): KbBuilder
   single(): Promise<KbResult<KbRow>>
   maybeSingle(): Promise<KbResult<KbRow | null>>
@@ -62,7 +95,7 @@ export interface KbBuilder extends PromiseLike<KbResult<KbRow[]>> {
 export interface KbTableBuilder extends KbBuilder {
   insert(values: KbRow | KbRow[]): KbBuilder
   update(values: KbRow): KbBuilder
-  upsert(values: KbRow | KbRow[]): KbBuilder
+  upsert(values: KbRow | KbRow[], opts?: { onConflict?: string }): KbBuilder
   delete(): KbBuilder
 }
 
@@ -79,16 +112,21 @@ export interface KbStorageBucket {
   ): Promise<{ data: { signedUrl: string } | null; error: KbError | null }>
 }
 
+export interface KbFunctions {
+  invoke<T = unknown>(name: string, args?: { body?: unknown }): Promise<{ data: T | null; error: KbError | null }>
+}
+
 export interface KbClient {
   from(table: KbTable): KbTableBuilder
   storage: { from(bucket: string): KbStorageBucket }
   currentUser(): Promise<string | null>
   rpc<T>(fn: string, args?: Record<string, unknown>): Promise<KbResult<T>>
+  functions: KbFunctions
 }
 
 // `profiles` and `organisation_members` live in the public schema: every direct read of
 // those tables goes through the default-schema client (that is what the Issue store's
-// profile enrichment and member-profile fetch do today). Everything else is `kb` schema
+// profile enrichment and the organisation lookup do). Everything else is `kb` schema
 // (`db`). This table routing is the adapter's only logic — getting it wrong changes wire paths.
 const PUBLIC_SCHEMA_TABLES = new Set<string>(['profiles', 'organisation_members'])
 
@@ -103,4 +141,7 @@ export const kbClient: KbClient = {
     return data.user?.id ?? null
   },
   rpc: (fn, args) => db.rpc(fn, args ?? {}) as unknown as Promise<KbResult<never>>,
+  functions: {
+    invoke: (name, args) => supabase.functions.invoke(name, args as never) as never,
+  },
 }

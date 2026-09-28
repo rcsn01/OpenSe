@@ -1,8 +1,8 @@
 // Issue↔issue relations with related-issue enrichment (plan §4: relations concept).
 import type { IssueRelation, IssueRelationType } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, issuesById, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, issuesById, journalIssueActivity, liveRows, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ISSUE_RELATION_SELECT = `
   id,

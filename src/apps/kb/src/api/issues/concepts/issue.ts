@@ -4,10 +4,10 @@
 // The `invalidates` metadata declares which query keys a successful write makes stale —
 // pure key selection, executed by the hooks (issue write refresh policy).
 import type { Issue, IssueFilters, IssueInput, IssueUpdateInput } from '../../../types'
-import type { KbBuilder, KbClient, KbRow, KbTable } from '../client'
+import type { KbBuilder, KbClient, KbRow, KbTable } from '../../client'
 import { issueKeys } from '../kbKeys'
 import { projectKeys } from '../../projects/kbKeys'
-import { ISSUE_SELECT, fireAndForget, journalIssueActivity, liveRows, scoped, unwrap } from '../runtime'
+import { ISSUE_SELECT, fireAndForget, journalIssueActivity, liveRows, scoped, unwrap } from '../../runtime'
 
 const intersectIssueIds = (current: Set<string> | null, nextIds: string[]) => {
   const next = new Set(nextIds)

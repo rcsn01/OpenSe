@@ -1,9 +1,9 @@
 // Saved issue views (plan §4: views concept). No hooks — useIssueViews/useCreateIssueView are
 // dead (no consumers); the module exists so the concept stays adoptable via bindQuery/bindMutation.
 import type { SavedIssueView, SavedIssueViewInput } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { liveRows, scoped, unwrap } from '../runtime'
+import { liveRows, scoped, unwrap } from '../../runtime'
 
 export const ISSUE_VIEW_SELECT = `
   id,

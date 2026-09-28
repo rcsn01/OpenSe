@@ -1,8 +1,8 @@
 // Issue subscribers (watchers) with profile enrichment (plan §4: subscribers concept).
 import type { IssueSubscriber, OpenKbProfile } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
-import { fireAndForget, journalIssueActivity, liveRows, profilesById, scoped, softDelete, unwrap } from '../runtime'
+import { fireAndForget, journalIssueActivity, liveRows, profilesById, scoped, softDelete, unwrap } from '../../runtime'
 
 export const ISSUE_SUBSCRIBER_SELECT = `
   id,

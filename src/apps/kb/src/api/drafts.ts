@@ -1,6 +1,6 @@
 import { db } from '../supabaseClient'
 import { createIssueModule } from './issues/concepts/issue'
-import { kbClient } from './issues/client'
+import { kbClient } from './client'
 import type { DraftIssue, DraftIssueInput, DraftIssueUpdateInput, Issue } from '../types'
 
 const issueModule = createIssueModule(kbClient)

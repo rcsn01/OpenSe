@@ -1,6 +1,7 @@
-// Shared policies of the Issue store — every cross-cutting behaviour that is
-// currently inlined across api/issues/index.ts, defined once here (plan §3.2).
-import type { Issue, IssueAttachment, OpenKbProfile } from '../../types'
+// Shared policies of the kb data layer — plus the Issue store's enrichment and
+// journaling helpers. Concept modules import these policies instead of
+// restating them per function.
+import type { Issue, IssueAttachment, OpenKbProfile } from '../types'
 import type { KbBuilder, KbClient, KbResult, KbRow, KbTable } from './client'
 
 export const OPEN_KB_ASSETS_BUCKET = 'open-kb-assets'
@@ -73,19 +74,40 @@ export const normalizeSingle = <T,>(value: T | T[] | null | undefined): T | null
 
 const toIssue = (row: KbRow): Issue => row as unknown as Issue
 
-// Soft delete. `issue_labels` and `issue_assignees` write only `deleted_at` today —
-// every other table also writes `status: 'deleted'`. Preserve the per-table payloads.
+// The soft-delete payload policy: which status value each table writes alongside
+// deleted_at. Byte-identical to what each table's writer produced before it migrated
+// — the differences are declared data, not drift. A table absent from this map
+// cannot be soft-deleted through this policy; add it consciously.
+const SOFT_DELETE_STATUS: Partial<Record<KbTable, string | null>> = {
+  // Issue store soft-delete call sites (payloads pinned by the concept tests)
+  issue_blockers: 'deleted', issue_subscribers: 'deleted', issue_mentions: 'deleted',
+  issue_attachments: 'deleted', issue_votes: 'deleted', issue_links: 'deleted',
+  issue_relations: 'deleted', issue_reactions: 'deleted', comment_reactions: 'deleted',
+  issue_labels: null, issue_assignees: null,
+  // Sibling concepts (payloads preserved from the migrated modules)
+  user_favorites: 'deleted', draft_issues: 'deleted',
+  webhooks: 'disabled', github_repositories: 'disabled', slack_project_syncs: 'disabled',
+  // deleted_at-only tables are declared with null:
+  cycle_issues: null, module_issues: null, project_members: null, project_tabs: null,
+  teams: null, team_members: null, project_deploy_boards: null,
+}
+
+// Soft delete. The map above owns the payload; the caller owns the match. This
+// id-scoped helper fits the call sites that match organisation_id + id; writers
+// with a different match keep their explicit update and consult the same map.
 export const softDelete = async (
   client: KbClient,
   table: KbTable,
   organisationId: string,
   id: string,
+  opts?: { statusOverride?: string },
 ): Promise<void> => {
+  const status = opts?.statusOverride ?? SOFT_DELETE_STATUS[table]
+  if (status === undefined) {
+    throw new Error(`kb runtime: no soft-delete policy declared for table "${table}"`)
+  }
   const deletedAt = new Date().toISOString()
-  const payload: KbRow =
-    table === 'issue_labels' || table === 'issue_assignees'
-      ? { deleted_at: deletedAt }
-      : { deleted_at: deletedAt, status: 'deleted' }
+  const payload: KbRow = status === null ? { deleted_at: deletedAt } : { deleted_at: deletedAt, status }
 
   const { error } = await client.from(table).update(payload).eq('organisation_id', organisationId).eq('id', id)
   if (error) throw error

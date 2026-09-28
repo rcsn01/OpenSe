@@ -1,6 +1,6 @@
 // Issue attachments — storage upload with compensating remove, signed URLs (plan §4: attachments concept).
 import type { IssueAttachment, IssueAttachmentInput } from '../../../types'
-import type { KbClient, KbRow } from '../client'
+import type { KbClient, KbRow } from '../../client'
 import { issueKeys } from '../kbKeys'
 import {
   OPEN_KB_ASSETS_BUCKET,
@@ -11,7 +11,7 @@ import {
   signedAttachmentUrls,
   softDelete,
   unwrap,
-} from '../runtime'
+} from '../../runtime'
 
 export const ISSUE_ATTACHMENT_SELECT = `
   id,

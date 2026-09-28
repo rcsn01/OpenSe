@@ -6,12 +6,13 @@
 // returning silently-null data.
 import type {
   KbClient,
+  KbError,
   KbResult,
   KbRow,
   KbStorageBucket,
   KbTable,
   KbTableBuilder,
-} from '../issues/client'
+} from '../client'
 
 type Filter =
   | { kind: 'eq' | 'is' | 'lt' | 'gte' | 'lte'; column: string; value: unknown }
@@ -21,6 +22,7 @@ type Filter =
 interface OrderSpec {
   column: string
   ascending: boolean
+  nullsFirst: boolean
 }
 
 interface Relation {
@@ -193,6 +195,9 @@ interface BuilderState {
   filters: Filter[]
   orders: OrderSpec[]
   limit: number | null
+  count: 'exact' | null
+  head: boolean
+  onConflict: string | null
 }
 
 const createBuilder = (
@@ -236,22 +241,39 @@ const createBuilder = (
         ...(value.id == null ? { id: genId() } : {}),
       }))
 
-      const existing = tables[state.table] ?? []
-      for (const indexColumns of uniqueIndexes[state.table] ?? []) {
+      if (state.mode === 'upsert' && state.onConflict) {
+        // onConflict targeting: the column set must be a declared unique index —
+        // PostgREST relies on a real constraint, so an undeclared one is a loud error.
+        const indexColumns = state.onConflict.split(',').map((column) => column.trim())
+        const declared = (uniqueIndexes[state.table] ?? []).some(
+          (columns) =>
+            columns.length === indexColumns.length && columns.every((column, index) => column === indexColumns[index]),
+        )
+        if (!declared) {
+          throw new Error(`kbTestClient: undeclared unique index "${state.onConflict}" on ${state.table}`)
+        }
         for (const row of incoming) {
           const isConflicting = (candidate: KbRow) =>
             candidate.deleted_at == null && indexColumns.every((column) => candidate[column] === row[column])
-          if (existing.some(isConflicting)) {
-            if (state.mode === 'upsert') {
-              tables[state.table] = existing.filter((candidate) => !isConflicting(candidate))
-            } else {
-              return {
-                data: null,
-                error: {
-                  message: 'duplicate key value violates unique constraint',
-                  code: '23505',
-                  details: `Key (${indexColumns.join(',')}) already exists`,
-                },
+          tables[state.table] = (tables[state.table] ?? []).filter((candidate) => !isConflicting(candidate))
+        }
+      } else {
+        for (const indexColumns of uniqueIndexes[state.table] ?? []) {
+          for (const row of incoming) {
+            const isConflicting = (candidate: KbRow) =>
+              candidate.deleted_at == null && indexColumns.every((column) => candidate[column] === row[column])
+            if ((tables[state.table] ?? []).some(isConflicting)) {
+              if (state.mode === 'upsert') {
+                tables[state.table] = (tables[state.table] ?? []).filter((candidate) => !isConflicting(candidate))
+              } else {
+                return {
+                  data: null,
+                  error: {
+                    message: 'duplicate key value violates unique constraint',
+                    code: '23505',
+                    details: `Key (${indexColumns.join(',')}) already exists`,
+                  },
+                }
               }
             }
           }
@@ -284,21 +306,35 @@ const createBuilder = (
       }),
     )
     const filtered = kept.filter(matches)
+    if (state.head) {
+      return { data: null, count: state.count === 'exact' ? filtered.length : undefined, error: null }
+    }
     const ordered = [...filtered]
     for (const order of [...state.orders].reverse()) {
-      ordered.sort((left, right) =>
-        order.ascending
+      ordered.sort((left, right) => {
+        const leftNull = left[order.column] == null
+        const rightNull = right[order.column] == null
+        if (leftNull && rightNull) return 0
+        if (leftNull) return order.nullsFirst ? -1 : 1
+        if (rightNull) return order.nullsFirst ? 1 : -1
+        return order.ascending
           ? compareValues(left[order.column], right[order.column])
-          : compareValues(right[order.column], left[order.column]),
-      )
+          : compareValues(right[order.column], left[order.column])
+      })
     }
     const limited = state.limit != null ? ordered.slice(0, state.limit) : ordered
-    return { data: state.columns.length > 0 ? limited.map((row) => projectRow(state.table, row, tokens(), tables)) : limited, error: null }
+    return {
+      data: state.columns.length > 0 ? limited.map((row) => projectRow(state.table, row, tokens(), tables)) : limited,
+      count: state.count === 'exact' ? filtered.length : undefined,
+      error: null,
+    }
   }
 
   const builder: KbTableBuilder = {
-    select: (columns) => {
+    select: (columns, opts) => {
       state.columns.push(columns)
+      if (opts?.count) state.count = opts.count
+      if (opts?.head != null) state.head = opts.head
       return builder
     },
     eq: (column, value) => {
@@ -330,7 +366,12 @@ const createBuilder = (
       return builder
     },
     order: (column, options) => {
-      state.orders.push({ column, ascending: options?.ascending ?? true })
+      state.orders.push({
+        column,
+        ascending: options?.ascending ?? true,
+        // Postgres defaults: NULLS LAST when ascending, NULLS FIRST when descending.
+        nullsFirst: options?.nullsFirst ?? !(options?.ascending ?? true),
+      })
       return builder
     },
     limit: (count) => {
@@ -341,8 +382,15 @@ const createBuilder = (
       createBuilder({ ...state, mode: 'insert', values, columns: [], filters: [], orders: [], limit: null }, tables, storageObjects, failInsertsOn, uniqueIndexes, genId),
     update: (values) =>
       createBuilder({ ...state, mode: 'update', values, columns: [], filters: [], orders: [], limit: null }, tables, storageObjects, failInsertsOn, uniqueIndexes, genId),
-    upsert: (values) =>
-      createBuilder({ ...state, mode: 'upsert', values, columns: [], filters: [], orders: [], limit: null }, tables, storageObjects, failInsertsOn, uniqueIndexes, genId),
+    upsert: (values, opts) =>
+      createBuilder(
+        { ...state, mode: 'upsert', values, onConflict: opts?.onConflict ?? null, columns: [], filters: [], orders: [], limit: null },
+        tables,
+        storageObjects,
+        failInsertsOn,
+        uniqueIndexes,
+        genId,
+      ),
     delete: () =>
       createBuilder({ ...state, mode: 'delete', columns: [], filters: [], orders: [], limit: null }, tables, storageObjects, failInsertsOn, uniqueIndexes, genId),
     single: async () => {
@@ -370,6 +418,10 @@ export interface KbTestSeed {
   currentUser?: string | null
   /** Tables whose inserts always fail — used to test compensating actions. */
   failInsertsOn?: string[]
+  /** Seeded Postgres function handlers; an undeclared rpc name throws loudly. */
+  rpcHandlers?: Record<string, (args?: Record<string, unknown>) => KbResult<unknown>>
+  /** Seeded edge-function handlers; an undeclared function name throws loudly. */
+  functions?: Record<string, (args?: { body?: unknown }) => { data: unknown; error: KbError | null }>
 }
 
 export interface KbTestClient extends KbClient {
@@ -418,7 +470,7 @@ export const createKbTestClient = (seed: KbTestSeed = {}): KbTestClient => {
     storageObjects,
     from: (table: KbTable) =>
       createBuilder(
-        { table, mode: 'select', columns: [], filters: [], orders: [], limit: null },
+        { table, mode: 'select', columns: [], filters: [], orders: [], limit: null, count: null, head: false, onConflict: null },
         tables,
         storageObjects,
         failInsertsOn,
@@ -427,6 +479,17 @@ export const createKbTestClient = (seed: KbTestSeed = {}): KbTestClient => {
       ),
     storage: { from: storageBucket },
     currentUser: async () => seed.currentUser ?? null,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn, args) => {
+      const handler = seed.rpcHandlers?.[fn]
+      if (!handler) throw new Error(`kbTestClient: undeclared rpc "${fn}"`)
+      return handler(args) as never
+    },
+    functions: {
+      invoke: async (name, args) => {
+        const handler = seed.functions?.[name]
+        if (!handler) throw new Error(`kbTestClient: undeclared function "${name}"`)
+        return handler(args) as never
+      },
+    },
   }
 }

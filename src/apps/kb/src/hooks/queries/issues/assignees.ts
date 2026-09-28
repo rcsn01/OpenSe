@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { createAssigneesModule } from '../../../api/issues/concepts/assignees'
-import { kbClient } from '../../../api/issues/client'
+import { kbClient } from '../../../api/client'
 import { issueKeys } from '../../../api/issues/kbKeys'
-import { bindMutation, bindQuery } from './bindings'
+import { bindMutation, bindQuery } from '../bindings'
 
 const assigneesModule = createAssigneesModule(kbClient)
 
