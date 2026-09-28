@@ -48,6 +48,24 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
   draft_issues: {
     project: { table: 'projects', parent: 'project_id', child: 'id' },
   },
+  cycles: {
+    project: { table: 'projects', parent: 'project_id', child: 'id' },
+  },
+  modules: {
+    project: { table: 'projects', parent: 'project_id', child: 'id' },
+  },
+  estimates: {
+    project: { table: 'projects', parent: 'project_id', child: 'id' },
+  },
+  estimate_points: {
+    estimate: { table: 'estimates', parent: 'estimate_id', child: 'id' },
+  },
+  cycle_issues: {
+    cycle: { table: 'cycles', parent: 'cycle_id', child: 'id' },
+  },
+  module_issues: {
+    module: { table: 'modules', parent: 'module_id', child: 'id' },
+  },
   organisation_members: {
     profiles: { table: 'profiles', parent: 'user_id', child: 'id' },
     organisations: { table: 'organisations', parent: 'org_id', child: 'id' },

@@ -1,156 +1,55 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  addIssueCycleLink,
-  addIssueModuleLink,
-  createCycle,
-  createModule,
-  fetchCycleIssueLinks,
-  fetchCycles,
-  fetchEstimatePoints,
-  fetchIssueCycleLinks,
-  fetchIssueModuleLinks,
-  fetchModuleIssueLinks,
-  fetchModules,
-  removeIssueCycleLink,
-  removeIssueModuleLink,
-} from '../../api/planning'
-import type { CycleInput, ModuleInput } from '../../types'
-import { projectKeys } from './useProjects'
+import { useQuery } from '@tanstack/react-query'
+import { kbClient } from '../../api/client'
+import { createPlanningModule } from '../../api/planning'
+import { planningKeys } from '../../api/planning/kbKeys'
+import { bindMutation, bindQuery } from './bindings'
 
-export const planningKeys = {
-  cycles: (organisationId: string | null, projectId?: string | null) =>
-    ['open-kb', 'cycles', organisationId, projectId ?? 'all'] as const,
-  modules: (organisationId: string | null, projectId?: string | null) =>
-    ['open-kb', 'modules', organisationId, projectId ?? 'all'] as const,
-  estimatePoints: (organisationId: string | null, projectId?: string | null) =>
-    ['open-kb', 'estimate-points', organisationId, projectId ?? 'all'] as const,
-  issueCycles: (organisationId: string | null, issueId: string | null) =>
-    ['open-kb', 'issue-cycles', organisationId, issueId] as const,
-  cycleIssues: (organisationId: string | null, projectId?: string | null) =>
-    ['open-kb', 'cycle-issues', organisationId, projectId ?? 'all'] as const,
-  issueModules: (organisationId: string | null, issueId: string | null) =>
-    ['open-kb', 'issue-modules', organisationId, issueId] as const,
-  moduleIssues: (organisationId: string | null, projectId?: string | null) =>
-    ['open-kb', 'module-issues', organisationId, projectId ?? 'all'] as const,
-}
+const planningModule = createPlanningModule(kbClient)
 
+// Hand-rolled queries: object-input fetchers with an optional projectId
+// (bindQuery demands positional ids).
 export const useCycles = (organisationId: string | null, projectId?: string | null, enabled = true) =>
   useQuery({
     queryKey: planningKeys.cycles(organisationId, projectId),
-    queryFn: () => fetchCycles({ organisationId: organisationId ?? '', projectId }),
+    queryFn: () => planningModule.fetch.cycles({ organisationId: organisationId ?? '', projectId }),
     enabled: Boolean(enabled && organisationId),
   })
 
 export const useModules = (organisationId: string | null, projectId?: string | null, enabled = true) =>
   useQuery({
     queryKey: planningKeys.modules(organisationId, projectId),
-    queryFn: () => fetchModules({ organisationId: organisationId ?? '', projectId }),
+    queryFn: () => planningModule.fetch.modules({ organisationId: organisationId ?? '', projectId }),
     enabled: Boolean(enabled && organisationId),
   })
 
 export const useEstimatePoints = (organisationId: string | null, projectId?: string | null) =>
   useQuery({
     queryKey: planningKeys.estimatePoints(organisationId, projectId),
-    queryFn: () => fetchEstimatePoints({ organisationId: organisationId ?? '', projectId }),
+    queryFn: () => planningModule.fetch.estimatePoints({ organisationId: organisationId ?? '', projectId }),
     enabled: Boolean(organisationId),
   })
 
-export const useIssueCycleLinks = (organisationId: string | null, issueId: string | null) =>
-  useQuery({
-    queryKey: planningKeys.issueCycles(organisationId, issueId),
-    queryFn: () => fetchIssueCycleLinks(organisationId ?? '', issueId ?? ''),
-    enabled: Boolean(organisationId && issueId),
-  })
+export const useIssueCycleLinks = bindQuery(planningModule, 'issueCycleLinks')
 
 export const useCycleIssueLinks = (organisationId: string | null, projectId?: string | null, enabled = true) =>
   useQuery({
     queryKey: planningKeys.cycleIssues(organisationId, projectId),
-    queryFn: () => fetchCycleIssueLinks({ organisationId: organisationId ?? '', projectId }),
+    queryFn: () => planningModule.fetch.cycleIssueLinks({ organisationId: organisationId ?? '', projectId }),
     enabled: Boolean(enabled && organisationId),
   })
 
-export const useIssueModuleLinks = (organisationId: string | null, issueId: string | null) =>
-  useQuery({
-    queryKey: planningKeys.issueModules(organisationId, issueId),
-    queryFn: () => fetchIssueModuleLinks(organisationId ?? '', issueId ?? ''),
-    enabled: Boolean(organisationId && issueId),
-  })
+export const useIssueModuleLinks = bindQuery(planningModule, 'issueModuleLinks')
 
 export const useModuleIssueLinks = (organisationId: string | null, projectId?: string | null, enabled = true) =>
   useQuery({
     queryKey: planningKeys.moduleIssues(organisationId, projectId),
-    queryFn: () => fetchModuleIssueLinks({ organisationId: organisationId ?? '', projectId }),
+    queryFn: () => planningModule.fetch.moduleIssueLinks({ organisationId: organisationId ?? '', projectId }),
     enabled: Boolean(enabled && organisationId),
   })
 
-export const useCreateCycle = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: CycleInput) => createCycle(input),
-    onSuccess: async (_cycle, input) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['open-kb', 'cycles', input.organisation_id] }),
-        queryClient.invalidateQueries({ queryKey: projectKeys.summary(input.organisation_id) }),
-      ])
-    },
-  })
-}
-
-export const useCreateModule = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (input: ModuleInput) => createModule(input),
-    onSuccess: async (_module, input) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['open-kb', 'modules', input.organisation_id] }),
-        queryClient.invalidateQueries({ queryKey: projectKeys.summary(input.organisation_id) }),
-      ])
-    },
-  })
-}
-
-export const useAddIssueCycleLink = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: addIssueCycleLink,
-    onSuccess: async (_link, input) => {
-      await queryClient.invalidateQueries({ queryKey: planningKeys.issueCycles(input.organisationId, input.issueId) })
-    },
-  })
-}
-
-export const useRemoveIssueCycleLink = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: removeIssueCycleLink,
-    onSuccess: async (_result, input) => {
-      await queryClient.invalidateQueries({ queryKey: ['open-kb', 'issue-cycles', input.organisationId] })
-    },
-  })
-}
-
-export const useAddIssueModuleLink = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: addIssueModuleLink,
-    onSuccess: async (_link, input) => {
-      await queryClient.invalidateQueries({ queryKey: planningKeys.issueModules(input.organisationId, input.issueId) })
-    },
-  })
-}
-
-export const useRemoveIssueModuleLink = () => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: removeIssueModuleLink,
-    onSuccess: async (_result, input) => {
-      await queryClient.invalidateQueries({ queryKey: ['open-kb', 'issue-modules', input.organisationId] })
-    },
-  })
-}
+export const useCreateCycle = bindMutation(planningModule, 'createCycle')
+export const useCreateModule = bindMutation(planningModule, 'createModule')
+export const useAddIssueCycleLink = bindMutation(planningModule, 'addIssueCycleLink')
+export const useRemoveIssueCycleLink = bindMutation(planningModule, 'removeIssueCycleLink')
+export const useAddIssueModuleLink = bindMutation(planningModule, 'addIssueModuleLink')
+export const useRemoveIssueModuleLink = bindMutation(planningModule, 'removeIssueModuleLink')
