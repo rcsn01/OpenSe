@@ -3,19 +3,11 @@ import type { FormEvent, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Input, Select, cn } from '@repo/ui'
 import {
-  ArrowLeft,
   CalendarDays,
-  Check,
   Circle,
   ExternalLink,
-  Link2,
-  Maximize2,
   MessageSquare,
-  MoreHorizontal,
   Plus,
-  Share2,
-  Star,
-  ThumbsUp,
   X,
 } from 'lucide-react'
 import { useAuth } from '@repo/shared/auth/context'
@@ -24,16 +16,13 @@ import { RichTextEditor, type RichTextEditorValue } from '../../editor'
 import { IssueConnectionsSection } from '../IssueConnectionsSection'
 import { IssuePropertiesSidebar } from '../IssuePropertiesSidebar'
 import { ReactionBar } from '../IssueReactions'
-import { getProjectIssuePath, getProjectListPath } from '../../../lib/projectRoutes'
+import { getProjectIssuePath } from '../../../lib/projectRoutes'
 import { useIssueActivities } from '../../../hooks/queries/issues/activities'
 import { useIssueAttachments } from '../../../hooks/queries/issues/attachments'
 import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
 import { useUpdateIssue } from '../../../hooks/queries/issues/issue'
-import { useIssueStates } from '../../../hooks/queries/issues/states'
-import { useEstimatePoints } from '../../../hooks/queries/usePlanning'
-import { useTeams } from '../../../hooks/queries/useTeams'
 import { useRecordRecentVisitOnce } from '../../../hooks/queries/usePersonal'
-import type { Issue, IssuePriority } from '../../../types'
+import type { Issue } from '../../../types'
 import {
   formatIssueKey,
   issuePriorityOptions as priorityOptions,
@@ -45,34 +34,13 @@ import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
 import { useAssigneesConcern } from './concerns/assigneesConcern'
 import { useBlockersConcern } from './concerns/blockersConcern'
 import { useAttachmentsConcern } from './concerns/attachmentsConcern'
-import { useVotesConcern } from './concerns/votesConcern'
-import { useFavoritesConcern } from './concerns/favoritesConcern'
 import { useIssueReactionsConcern, useCommentReactionsConcern } from './concerns/reactionsConcern'
 import { buildIssuePersonalMeta } from './personalMeta'
+import { IssueDetailToolbar } from './IssueDetailToolbar'
+import { IssueDetailAvatar } from './IssueDetailAvatar'
+import { IssueDraftProvider, useIssueDraft } from './draft'
 
 type IssueDetailMode = 'expanded' | 'pane'
-
-const profileInitials = (profile: { full_name: string | null; username: string | null; email: string | null } | null | undefined) => {
-  const name = formatProfileName(profile ?? null)
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('') || 'OK'
-}
-
-const IssueAvatar = ({
-  profile,
-  className,
-}: {
-  profile: { full_name: string | null; username: string | null; email: string | null } | null | undefined
-  className?: string
-}) => (
-  <span className={cn('inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-400 text-xs font-semibold text-slate-900', className)}>
-    {profileInitials(profile)}
-  </span>
-)
 
 const IssueInlineRow = ({
   label,
@@ -87,15 +55,7 @@ const IssueInlineRow = ({
   </div>
 )
 
-export const IssueDetailContent = ({
-  issue,
-  organisationId,
-  mode = 'expanded',
-  onClose,
-  onExpand,
-  backHref,
-  hideToolbar = false,
-}: {
+type IssueDetailContentProps = {
   issue: Issue
   organisationId: string
   mode?: IssueDetailMode
@@ -103,12 +63,26 @@ export const IssueDetailContent = ({
   onExpand?: () => void
   backHref?: string
   hideToolbar?: boolean
-}) => {
+}
+
+export const IssueDetailContent = (props: IssueDetailContentProps) => (
+  <IssueDraftProvider issue={props.issue} organisationId={props.organisationId}>
+    <IssueDetailContentBody {...props} />
+  </IssueDraftProvider>
+)
+
+const IssueDetailContentBody = ({
+  issue,
+  organisationId,
+  mode = 'expanded',
+  onClose,
+  onExpand,
+  backHref,
+  hideToolbar = false,
+}: IssueDetailContentProps) => {
   const { user } = useAuth()
   const profileId = user?.id ?? null
-  const { data: states = [] } = useIssueStates(organisationId, issue.project_id)
-  const { data: teams = [] } = useTeams(organisationId)
-  const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
+  const draft = useIssueDraft()
   const { data: comments = [], isLoading: commentsLoading } = useIssueComments(organisationId, issue.id)
   const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
   const { data: activities = [], isLoading: activitiesLoading } = useIssueActivities(organisationId, issue.id)
@@ -116,24 +90,12 @@ export const IssueDetailContent = ({
   const moduleConcern = useModuleLinksConcern(issue, organisationId)
   const assigneeConcern = useAssigneesConcern(issue, organisationId)
   const attachmentConcern = useAttachmentsConcern(issue, organisationId)
-  const voteConcern = useVotesConcern(issue, organisationId, profileId)
-  const favoriteConcern = useFavoritesConcern(issue, organisationId, profileId)
   const issueReactionConcern = useIssueReactionsConcern(issue, organisationId, profileId)
   const commentReactionConcern = useCommentReactionsConcern(issue, organisationId, profileId)
   const blockersConcern = useBlockersConcern(issue, organisationId)
   const updateIssue = useUpdateIssue()
   const createComment = useCreateIssueComment()
   const recordRecentVisitOnce = useRecordRecentVisitOnce()
-  const [title, setTitle] = useState(issue.title)
-  const [priority, setPriority] = useState<IssuePriority>(issue.priority)
-  const [stateId, setStateId] = useState(issue.state_id ?? '')
-  const [teamId, setTeamId] = useState(issue.team_id ?? '')
-  const [estimatePointId, setEstimatePointId] = useState(issue.estimate_point_id ?? '')
-  const [description, setDescription] = useState<RichTextEditorValue>({
-    json: issue.description_json,
-    html: issue.description_html ?? '',
-    text: issue.description_text ?? '',
-  })
   const [comment, setComment] = useState<RichTextEditorValue | null>(null)
   const [commentEditorKey, setCommentEditorKey] = useState(0)
   const [activityTab, setActivityTab] = useState<'comments' | 'activity'>('comments')
@@ -142,12 +104,6 @@ export const IssueDetailContent = ({
     () => formatIssueKey(issue),
     [issue],
   )
-  const primaryAssignee = assigneeConcern.items[0]
-  const completedState = useMemo(
-    () => states.find((state) => state.group_key === 'completed') ?? null,
-    [states],
-  )
-  const isComplete = Boolean(issue.completed_at || issue.state?.group_key === 'completed' || (stateId && states.find((state) => state.id === stateId)?.group_key === 'completed'))
 
   useEffect(() => {
     if (!organisationId || !profileId) return
@@ -178,48 +134,6 @@ export const IssueDetailContent = ({
     recordRecentVisitOnce,
   ])
 
-  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!title.trim()) return
-
-    try {
-      await updateIssue.mutateAsync({
-        id: issue.id,
-        organisation_id: organisationId,
-        title,
-        priority,
-        state_id: stateId || null,
-        team_id: teamId || null,
-        estimate_point_id: estimatePointId || null,
-        description_json: description.json,
-        description_html: description.html,
-        description_text: description.text,
-      })
-      toast.success('Issue updated')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update issue')
-    }
-  }
-
-  const handleMarkComplete = async () => {
-    if (!completedState) {
-      toast.error('No completed state is configured for this project')
-      return
-    }
-
-    try {
-      await updateIssue.mutateAsync({
-        id: issue.id,
-        organisation_id: organisationId,
-        state_id: completedState.id,
-      })
-      setStateId(completedState.id)
-      toast.success('Task marked complete')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to mark task complete')
-    }
-  }
-
   const handleComment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!comment?.text.trim()) return
@@ -241,62 +155,21 @@ export const IssueDetailContent = ({
     }
   }
 
-  const toolbar = (
-    <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-background)] px-4">
-      <div className="flex min-w-0 items-center gap-2">
-        {mode === 'expanded' ? (
-          <Link to={backHref ?? getProjectListPath(issue.project_id)} className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)] hover:text-[var(--color-foreground)]" aria-label="Back to list">
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-        ) : null}
-        <Button type="button" variant="outline" size="sm" onClick={handleMarkComplete} loading={updateIssue.isPending} disabled={isComplete}>
-          <Check className="h-4 w-4" />
-          {isComplete ? 'Complete' : 'Mark complete'}
-        </Button>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2">
-        <IssueAvatar profile={primaryAssignee?.profile} />
-        <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]" aria-label="Add assignee">
-          <Plus className="h-4 w-4" />
-        </button>
-        <Button type="button" variant="outline" size="sm">
-          <Share2 className="h-4 w-4" />
-          Share
-        </Button>
-        <span className="mx-1 h-6 w-px bg-[var(--color-border)]" />
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => void voteConcern.toggle()} loading={voteConcern.pending} disabled={!profileId} aria-label="Vote for issue">
-          <ThumbsUp className="h-4 w-4" />
-        </Button>
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => void favoriteConcern.toggle()} loading={favoriteConcern.pending} disabled={!profileId} aria-label={favoriteConcern.currentFavorite ? 'Remove favorite' : 'Add favorite'}>
-          <Star className={cn('h-4 w-4', favoriteConcern.currentFavorite ? 'fill-current text-amber-500' : '')} />
-        </Button>
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Copy issue link" onClick={() => void navigator.clipboard?.writeText(window.location.href)}>
-          <Link2 className="h-4 w-4" />
-        </Button>
-        {mode === 'pane' && onExpand ? (
-          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Expand issue" onClick={onExpand}>
-            <Maximize2 className="h-4 w-4" />
-          </Button>
-        ) : null}
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="More issue actions">
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-        {onClose ? (
-          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Close issue detail" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  )
-
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col bg-[var(--color-background)] text-[var(--color-foreground)]', mode === 'pane' ? 'h-full' : 'mx-auto h-full w-full max-w-[calc(100vw-4rem)] rounded-[var(--radius-md)] border border-[var(--color-border)] shadow-[var(--shadow-sm)]')}>
-      {hideToolbar ? null : toolbar}
+      {hideToolbar ? null : (
+        <IssueDetailToolbar
+          issue={issue}
+          organisationId={organisationId}
+          mode={mode}
+          backHref={backHref}
+          onClose={onClose}
+          onExpand={onExpand}
+        />
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <form onSubmit={handleSave} className={cn('mx-auto w-full space-y-6 px-6 py-5', mode === 'pane' ? 'max-w-none' : 'max-w-[82rem]')}>
+        <form onSubmit={(event) => { event.preventDefault(); void draft.save() }} className={cn('mx-auto w-full space-y-6 px-6 py-5', mode === 'pane' ? 'max-w-none' : 'max-w-[82rem]')}>
           <div className="space-y-4">
             <div className="inline-flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
               <span className="inline-flex h-4 w-4 rotate-45 rounded-[3px] border border-emerald-500" />
@@ -306,8 +179,8 @@ export const IssueDetailContent = ({
 
             <Input
               aria-label="Title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
+              value={draft.title}
+              onChange={(event) => draft.setTitle(event.target.value)}
               required
               className="h-auto border-0 bg-transparent px-0 py-1 text-2xl font-semibold shadow-none outline-none focus:border-transparent"
             />
@@ -320,7 +193,7 @@ export const IssueDetailContent = ({
                   <span className="text-[var(--color-muted-foreground)]">No assignee</span>
                 ) : assigneeConcern.items.map((assignee) => (
                   <span key={assignee.id} className="inline-flex items-center gap-2">
-                    <IssueAvatar profile={assignee.profile} />
+                    <IssueDetailAvatar profile={assignee.profile} />
                     <span className="font-medium">{formatProfileName(assignee.profile)}</span>
                     <button type="button" aria-label="Remove assignee" onClick={() => void assigneeConcern.removeItem(assignee.id)} className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]">
                       <X className="h-4 w-4" />
@@ -363,16 +236,16 @@ export const IssueDetailContent = ({
                 <Select
                   aria-label="State"
                   className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                  value={stateId}
-                  onChange={(event) => setStateId(event.target.value)}
-                  options={states.map((state) => ({ value: state.id, label: state.name }))}
-                  placeholder={states.length === 0 ? 'No states yet' : undefined}
+                  value={draft.stateId}
+                  onChange={(event) => draft.setStateId(event.target.value)}
+                  options={draft.states.map((state) => ({ value: state.id, label: state.name }))}
+                  placeholder={draft.states.length === 0 ? 'No states yet' : undefined}
                 />
                 <Select
                   aria-label="Priority"
                   className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                  value={priority}
-                  onChange={(event) => setPriority(event.target.value as IssuePriority)}
+                  value={draft.priority}
+                  onChange={(event) => draft.setPriority(event.target.value as typeof draft.priority)}
                   options={priorityOptions}
                 />
               </div>
@@ -435,7 +308,7 @@ export const IssueDetailContent = ({
 
           <section className="space-y-3">
             <h2 className="text-base font-semibold">Description</h2>
-            <RichTextEditor value={issue.description_json} placeholder="What is this task about?" onChange={setDescription} />
+            <RichTextEditor value={issue.description_json} placeholder="What is this task about?" onChange={draft.setDescription} />
           </section>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
@@ -446,7 +319,7 @@ export const IssueDetailContent = ({
               pending={issueReactionConcern.pending}
               onToggle={(name, existingReactionId) => void issueReactionConcern.toggle(name, existingReactionId)}
             />
-            <Button type="submit" size="sm" loading={updateIssue.isPending}>Save changes</Button>
+            <Button type="submit" size="sm" loading={draft.savePending}>Save changes</Button>
           </div>
         </form>
 
@@ -496,14 +369,6 @@ export const IssueDetailContent = ({
               <IssuePropertiesSidebar
                 issue={issue}
                 organisationId={organisationId}
-                attachments={attachments}
-                attachmentsLoading={attachmentsLoading}
-                estimatePoints={estimatePoints}
-                estimatePointId={estimatePointId}
-                teams={teams}
-                teamId={teamId}
-                onEstimatePointIdChange={setEstimatePointId}
-                onTeamIdChange={setTeamId}
               />
               <IssueConnectionsSection issue={issue} organisationId={organisationId} />
             </div>
@@ -549,7 +414,7 @@ export const IssueDetailContent = ({
               {!activitiesLoading && activities.length === 0 ? <p className="text-sm text-[var(--color-muted-foreground)]">No activity yet.</p> : null}
               {activities.map((activityItem) => (
                 <article key={activityItem.id} className="flex items-center gap-3 text-sm">
-                  <IssueAvatar profile={activityItem.actor_profile} />
+                  <IssueDetailAvatar profile={activityItem.actor_profile} />
                   <span className="font-medium">{formatProfileName(activityItem.actor_profile)}</span>
                   <span className="text-[var(--color-muted-foreground)]">{activityItem.title ?? activityItem.name ?? 'updated this task'}</span>
                   <span className="text-xs text-[var(--color-muted-foreground)]">{formatShortDate(activityItem.created_at.slice(0, 10))}</span>
@@ -559,7 +424,7 @@ export const IssueDetailContent = ({
           )}
 
           <form onSubmit={handleComment} className="mt-4 grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
-            <IssueAvatar profile={user ? { full_name: null, username: null, email: user.email ?? null } : null} />
+            <IssueDetailAvatar profile={user ? { full_name: null, username: null, email: user.email ?? null } : null} />
             <div className="space-y-2">
               <RichTextEditor key={commentEditorKey} placeholder="Add a comment" onChange={(value) => setComment(value)} />
               <div className="flex justify-end">

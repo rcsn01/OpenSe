@@ -2,12 +2,11 @@ import type { ReactNode } from 'react'
 import { useAuth } from '@repo/shared/auth/context'
 import { Badge, Button, Input, Select } from '@repo/ui'
 import { AtSign, Bell, Download, Paperclip, Plus, ThumbsUp, Trash2, X } from 'lucide-react'
-import type {
-  EstimatePoint,
-  Issue,
-  IssueAttachment,
-  OpenKbTeam,
-} from '../../types'
+import type { EstimatePoint, Issue, IssueAttachment, OpenKbTeam } from '../../types'
+import { useIssueAttachments } from '../../hooks/queries/issues/attachments'
+import { useEstimatePoints } from '../../hooks/queries/usePlanning'
+import { useTeams } from '../../hooks/queries/useTeams'
+import { useIssueDraft } from './issue-detail/draft'
 import { formatFileSize } from '../../lib/fileFormatting'
 import { formatLongDate } from '../../lib/dateFormatting'
 import { formatProfileName } from '../../lib/profileFormatting'
@@ -23,6 +22,9 @@ import { useAttachmentsConcern } from './issue-detail/concerns/attachmentsConcer
 type IssuePropertiesSidebarProps = {
   issue: Issue
   organisationId: string
+}
+
+type IssuePropertiesSidebarContentProps = IssuePropertiesSidebarProps & {
   attachments: IssueAttachment[]
   attachmentsLoading: boolean
   estimatePoints: EstimatePoint[]
@@ -31,18 +33,35 @@ type IssuePropertiesSidebarProps = {
   teamId: string
   onEstimatePointIdChange: (value: string) => void
   onTeamIdChange: (value: string) => void
+  profileId: string | null
+  subscription: ReturnType<typeof useSubscriptionConcern>
+  voteConcern: ReturnType<typeof useVotesConcern>
+  attachmentConcern: ReturnType<typeof useAttachmentsConcern>
 }
 
-export const IssuePropertiesSidebar = (props: IssuePropertiesSidebarProps) => {
+export const IssuePropertiesSidebar = ({ issue, organisationId }: IssuePropertiesSidebarProps) => {
   const { user } = useAuth()
   const profileId = user?.id ?? null
-  const subscription = useSubscriptionConcern(props.issue, props.organisationId, profileId)
-  const voteConcern = useVotesConcern(props.issue, props.organisationId, profileId)
-  const attachmentConcern = useAttachmentsConcern(props.issue, props.organisationId)
+  const subscription = useSubscriptionConcern(issue, organisationId, profileId)
+  const voteConcern = useVotesConcern(issue, organisationId, profileId)
+  const attachmentConcern = useAttachmentsConcern(issue, organisationId)
+  const draft = useIssueDraft()
+  const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
+  const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
+  const { data: teams = [] } = useTeams(organisationId)
 
   return (
     <IssuePropertiesSidebarContent
-      {...props}
+      issue={issue}
+      organisationId={organisationId}
+      attachments={attachments}
+      attachmentsLoading={attachmentsLoading}
+      estimatePoints={estimatePoints}
+      estimatePointId={draft.estimatePointId}
+      onEstimatePointIdChange={draft.setEstimatePointId}
+      teams={teams}
+      teamId={draft.teamId}
+      onTeamIdChange={draft.setTeamId}
       profileId={profileId}
       subscription={subscription}
       voteConcern={voteConcern}
@@ -66,12 +85,7 @@ const IssuePropertiesSidebarContent = ({
   subscription,
   voteConcern,
   attachmentConcern,
-}: IssuePropertiesSidebarProps & {
-  profileId: string | null
-  subscription: ReturnType<typeof useSubscriptionConcern>
-  voteConcern: ReturnType<typeof useVotesConcern>
-  attachmentConcern: ReturnType<typeof useAttachmentsConcern>
-}) => (
+}: IssuePropertiesSidebarContentProps) => (
   <aside className="space-y-5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm">
     <div className="grid grid-cols-2 gap-2">
       <Button
