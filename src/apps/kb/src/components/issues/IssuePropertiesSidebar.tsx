@@ -1,12 +1,11 @@
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
+import { useAuth } from '@repo/shared/auth/context'
 import { Badge, Button, Input, Select } from '@repo/ui'
 import { AtSign, Bell, Download, Paperclip, Plus, ThumbsUp, Trash2, X } from 'lucide-react'
 import type {
   EstimatePoint,
   Issue,
   IssueAttachment,
-  IssueSubscriber,
-  IssueVote,
   OpenKbTeam,
 } from '../../types'
 import { formatFileSize } from '../../lib/fileFormatting'
@@ -17,38 +16,12 @@ import { useModuleLinksConcern } from './issue-detail/concerns/moduleLinksConcer
 import { useAssigneesConcern } from './issue-detail/concerns/assigneesConcern'
 import { useMentionsConcern } from './issue-detail/concerns/mentionsConcern'
 import { useLabelsConcern } from './issue-detail/concerns/labelsConcern'
+import { useSubscriptionConcern } from './issue-detail/concerns/subscriptionConcern'
+import { useVotesConcern } from './issue-detail/concerns/votesConcern'
 
-export const IssuePropertiesSidebar = ({
-  issue,
-  organisationId,
-  subscribers,
-  attachments,
-  attachmentsLoading,
-  estimatePoints,
-  estimatePointId,
-  teams,
-  teamId,
-  fileInputKey,
-  selectedFile,
-  currentSubscriber,
-  currentVote,
-  votes,
-  watchPending,
-  votePending,
-  uploadPending,
-  removeAttachmentPending,
-  currentProfileId,
-  onToggleSubscribe,
-  onToggleVote,
-  onEstimatePointIdChange,
-  onTeamIdChange,
-  onAttachmentFile,
-  onUploadAttachment,
-  onRemoveAttachment,
-}: {
+type IssuePropertiesSidebarProps = {
   issue: Issue
   organisationId: string
-  subscribers: IssueSubscriber[]
   attachments: IssueAttachment[]
   attachmentsLoading: boolean
   estimatePoints: EstimatePoint[]
@@ -57,43 +30,78 @@ export const IssuePropertiesSidebar = ({
   teamId: string
   fileInputKey: number
   selectedFile: File | null
-  currentSubscriber: IssueSubscriber | undefined
-  currentVote: IssueVote | undefined
-  votes: IssueVote[]
-  watchPending: boolean
-  votePending: boolean
   uploadPending: boolean
   removeAttachmentPending: boolean
-  currentProfileId: string | null
-  onToggleSubscribe: () => void
-  onToggleVote: () => void
   onEstimatePointIdChange: (value: string) => void
   onTeamIdChange: (value: string) => void
   onAttachmentFile: (event: ChangeEvent<HTMLInputElement>) => void
   onUploadAttachment: (event: FormEvent<HTMLFormElement>) => void
   onRemoveAttachment: (attachmentId: string, storagePath?: string | null) => void
+}
+
+export const IssuePropertiesSidebar = (props: IssuePropertiesSidebarProps) => {
+  const { user } = useAuth()
+  const profileId = user?.id ?? null
+  const subscription = useSubscriptionConcern(props.issue, props.organisationId, profileId)
+  const voteConcern = useVotesConcern(props.issue, props.organisationId, profileId)
+
+  return (
+    <IssuePropertiesSidebarContent
+      {...props}
+      profileId={profileId}
+      subscription={subscription}
+      voteConcern={voteConcern}
+    />
+  )
+}
+
+const IssuePropertiesSidebarContent = ({
+  issue,
+  organisationId,
+  attachments,
+  attachmentsLoading,
+  estimatePoints,
+  estimatePointId,
+  teams,
+  teamId,
+  fileInputKey,
+  selectedFile,
+  uploadPending,
+  removeAttachmentPending,
+  onEstimatePointIdChange,
+  onTeamIdChange,
+  onAttachmentFile,
+  onUploadAttachment,
+  onRemoveAttachment,
+  profileId,
+  subscription,
+  voteConcern,
+}: IssuePropertiesSidebarProps & {
+  profileId: string | null
+  subscription: ReturnType<typeof useSubscriptionConcern>
+  voteConcern: ReturnType<typeof useVotesConcern>
 }) => (
   <aside className="space-y-5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm">
     <div className="grid grid-cols-2 gap-2">
       <Button
         type="button"
-        variant={currentSubscriber ? 'primary' : 'outline'}
-        onClick={onToggleSubscribe}
-        loading={watchPending}
-        disabled={!currentProfileId}
+        variant={subscription.currentSubscriber ? 'primary' : 'outline'}
+        onClick={() => void subscription.toggle()}
+        loading={subscription.pending}
+        disabled={!profileId}
       >
         <Bell className="h-4 w-4" />
-        {currentSubscriber ? 'Watching' : 'Watch'}
+        {subscription.currentSubscriber ? 'Watching' : 'Watch'}
       </Button>
       <Button
         type="button"
-        variant={currentVote ? 'primary' : 'outline'}
-        onClick={onToggleVote}
-        loading={votePending}
-        disabled={!currentProfileId}
+        variant={voteConcern.currentVote ? 'primary' : 'outline'}
+        onClick={() => void voteConcern.toggle()}
+        loading={voteConcern.pending}
+        disabled={!profileId}
       >
         <ThumbsUp className="h-4 w-4" />
-        {votes.length}
+        {voteConcern.votes.length}
       </Button>
     </div>
     <div>
@@ -123,12 +131,12 @@ export const IssuePropertiesSidebar = ({
     <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-medium uppercase text-[var(--color-muted-foreground)]">Subscribers</p>
-        <Badge variant="neutral">{subscribers.length}</Badge>
+        <Badge variant="neutral">{subscription.subscribers.length}</Badge>
       </div>
       <div className="flex flex-wrap gap-2">
-        {subscribers.length === 0 ? (
+        {subscription.subscribers.length === 0 ? (
           <span className="text-xs text-[var(--color-muted-foreground)]">None</span>
-        ) : subscribers.map((subscriber) => (
+        ) : subscription.subscribers.map((subscriber) => (
           <span key={subscriber.id} className="inline-flex max-w-full items-center gap-1 rounded-full bg-[var(--color-muted)] px-2 py-1 text-xs">
             <span className="truncate">{formatProfileName(subscriber.profile)}</span>
           </span>

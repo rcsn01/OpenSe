@@ -31,14 +31,11 @@ import { useAddIssueBlocker, useIssueBlockers, useRemoveIssueBlocker } from '../
 import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
 import { useIssues, useUpdateIssue } from '../../../hooks/queries/issues/issue'
 import { useAddIssueLink, useIssueLinks, useRemoveIssueLink } from '../../../hooks/queries/issues/links'
-import { useAddCommentReaction, useAddIssueReaction, useCommentReactions, useIssueReactions, useRemoveCommentReaction, useRemoveIssueReaction } from '../../../hooks/queries/issues/reactions'
 import { useAddIssueRelation, useIssueRelations, useRemoveIssueRelation } from '../../../hooks/queries/issues/relations'
 import { useIssueStates } from '../../../hooks/queries/issues/states'
-import { useIssueSubscribers, useSubscribeToIssue, useUnsubscribeFromIssue } from '../../../hooks/queries/issues/subscribers'
-import { useIssueVotes, useRemoveIssueVote, useVoteForIssue } from '../../../hooks/queries/issues/votes'
 import { useEstimatePoints } from '../../../hooks/queries/usePlanning'
 import { useTeams } from '../../../hooks/queries/useTeams'
-import { useAddFavorite, useFavorites, useRecordRecentVisitOnce, useRemoveFavorite } from '../../../hooks/queries/usePersonal'
+import { useRecordRecentVisitOnce } from '../../../hooks/queries/usePersonal'
 import type { Issue, IssueLinkType, IssuePriority, IssueRelationType } from '../../../types'
 import {
   formatIssueKey,
@@ -50,6 +47,10 @@ import { deriveIssueDetailSelections } from './issueDetailDerived'
 import { useCycleLinksConcern } from './concerns/cycleLinksConcern'
 import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
 import { useAssigneesConcern } from './concerns/assigneesConcern'
+import { useVotesConcern } from './concerns/votesConcern'
+import { useFavoritesConcern } from './concerns/favoritesConcern'
+import { useIssueReactionsConcern, useCommentReactionsConcern } from './concerns/reactionsConcern'
+import { buildIssuePersonalMeta } from './personalMeta'
 
 type IssueDetailMode = 'expanded' | 'pane'
 
@@ -116,15 +117,14 @@ export const IssueDetailContent = ({
   const { data: blockers = [] } = useIssueBlockers(organisationId, issue.id)
   const { data: relations = [] } = useIssueRelations(organisationId, issue.id)
   const { data: issueLinks = [] } = useIssueLinks(organisationId, issue.id)
-  const { data: subscribers = [] } = useIssueSubscribers(organisationId, issue.id)
-  const { data: votes = [] } = useIssueVotes(organisationId, issue.id)
-  const { data: issueReactions = [] } = useIssueReactions(organisationId, issue.id)
-  const { data: commentReactions = [] } = useCommentReactions(organisationId, issue.id)
   const { data: activities = [], isLoading: activitiesLoading } = useIssueActivities(organisationId, issue.id)
-  const { data: favorites = [] } = useFavorites(organisationId, profileId)
   const cycleConcern = useCycleLinksConcern(issue, organisationId)
   const moduleConcern = useModuleLinksConcern(issue, organisationId)
   const assigneeConcern = useAssigneesConcern(issue, organisationId)
+  const voteConcern = useVotesConcern(issue, organisationId, profileId)
+  const favoriteConcern = useFavoritesConcern(issue, organisationId, profileId)
+  const issueReactionConcern = useIssueReactionsConcern(issue, organisationId, profileId)
+  const commentReactionConcern = useCommentReactionsConcern(issue, organisationId, profileId)
   const updateIssue = useUpdateIssue()
   const createComment = useCreateIssueComment()
   const uploadAttachment = useUploadIssueAttachment()
@@ -135,16 +135,6 @@ export const IssueDetailContent = ({
   const removeRelation = useRemoveIssueRelation()
   const addLink = useAddIssueLink()
   const removeLink = useRemoveIssueLink()
-  const subscribeToIssue = useSubscribeToIssue()
-  const unsubscribeFromIssue = useUnsubscribeFromIssue()
-  const voteForIssue = useVoteForIssue()
-  const removeIssueVote = useRemoveIssueVote()
-  const addIssueReaction = useAddIssueReaction()
-  const removeIssueReaction = useRemoveIssueReaction()
-  const addCommentReaction = useAddCommentReaction()
-  const removeCommentReaction = useRemoveCommentReaction()
-  const addFavorite = useAddFavorite()
-  const removeFavorite = useRemoveFavorite()
   const recordRecentVisitOnce = useRecordRecentVisitOnce()
   const [title, setTitle] = useState(issue.title)
   const [priority, setPriority] = useState<IssuePriority>(issue.priority)
@@ -175,9 +165,6 @@ export const IssueDetailContent = ({
   const {
     availableBlockerIssues,
     availableRelationIssues,
-    currentSubscriber,
-    currentVote,
-    currentFavorite,
   } = useMemo(
     () => deriveIssueDetailSelections({
       issue,
@@ -194,12 +181,12 @@ export const IssueDetailContent = ({
       relations,
       projectIssues,
       relationType,
-      subscribers,
-      votes,
-      favorites,
+      subscribers: [],
+      votes: [],
+      favorites: [],
       profileId,
     }),
-    [blockers, favorites, issue, profileId, projectIssues, relationType, relations, subscribers, votes],
+    [blockers, issue, profileId, projectIssues, relationType, relations],
   )
   const primaryAssignee = assigneeConcern.items[0]
   const completedState = useMemo(
@@ -217,11 +204,13 @@ export const IssueDetailContent = ({
       kind: 'issue',
       projectId: issue.project_id,
       issueId: issue.id,
-      title: issue.title,
-      description: issue.description_text,
-      status: issue.priority,
-      route: getProjectIssuePath(issue.project_id, issue.id),
-      identifier: issueKey,
+      ...buildIssuePersonalMeta({
+        id: issue.id,
+        project_id: issue.project_id,
+        title: issue.title,
+        description_text: issue.description_text,
+        priority: issue.priority,
+      }, issueKey),
     })
   }, [
     issue.description_text,
@@ -420,120 +409,6 @@ export const IssueDetailContent = ({
     }
   }
 
-  const handleToggleSubscribe = async () => {
-    if (!profileId) return
-
-    try {
-      if (currentSubscriber) {
-        await unsubscribeFromIssue.mutateAsync({ organisationId, issueId: issue.id, subscriberId: currentSubscriber.id })
-        toast.success('Unsubscribed from issue')
-      } else {
-        await subscribeToIssue.mutateAsync({
-          organisationId,
-          projectId: issue.project_id,
-          issueId: issue.id,
-          profileId,
-        })
-        toast.success('Subscribed to issue')
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update subscription')
-    }
-  }
-
-  const handleToggleVote = async () => {
-    if (!profileId) return
-
-    try {
-      if (currentVote) {
-        await removeIssueVote.mutateAsync({ organisationId, issueId: issue.id, voteId: currentVote.id })
-        toast.success('Vote removed')
-      } else {
-        await voteForIssue.mutateAsync({
-          organisationId,
-          projectId: issue.project_id,
-          issueId: issue.id,
-          profileId,
-        })
-        toast.success('Vote added')
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update vote')
-    }
-  }
-
-  const handleToggleFavorite = async () => {
-    if (!profileId) return
-
-    try {
-      if (currentFavorite) {
-        await removeFavorite.mutateAsync({ organisationId, favoriteId: currentFavorite.id })
-        toast.success('Removed favorite')
-      } else {
-        await addFavorite.mutateAsync({
-          organisationId,
-          profileId,
-          kind: 'issue',
-          projectId: issue.project_id,
-          issueId: issue.id,
-          title: issue.title,
-          description: issue.description_text,
-          status: issue.priority,
-          route: getProjectIssuePath(issue.project_id, issue.id),
-          identifier: issueKey,
-        })
-        toast.success('Added favorite')
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update favorite')
-    }
-  }
-
-  const handleToggleIssueReaction = async (name: string, existingReactionId: string | null) => {
-    if (!profileId) return
-
-    try {
-      if (existingReactionId) {
-        await removeIssueReaction.mutateAsync({ organisationId, issueId: issue.id, reactionId: existingReactionId })
-      } else {
-        await addIssueReaction.mutateAsync({
-          organisationId,
-          projectId: issue.project_id,
-          issueId: issue.id,
-          profileId,
-          name,
-        })
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update reaction')
-    }
-  }
-
-  const handleToggleCommentReaction = async (
-    commentId: string,
-    name: string,
-    existingReactionId: string | null,
-  ) => {
-    if (!profileId) return
-
-    try {
-      if (existingReactionId) {
-        await removeCommentReaction.mutateAsync({ organisationId, issueId: issue.id, reactionId: existingReactionId })
-      } else {
-        await addCommentReaction.mutateAsync({
-          organisationId,
-          projectId: issue.project_id,
-          issueId: issue.id,
-          commentId,
-          profileId,
-          name,
-        })
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update comment reaction')
-    }
-  }
-
   const toolbar = (
     <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-background)] px-4">
       <div className="flex min-w-0 items-center gap-2">
@@ -558,11 +433,11 @@ export const IssueDetailContent = ({
           Share
         </Button>
         <span className="mx-1 h-6 w-px bg-[var(--color-border)]" />
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={handleToggleVote} loading={voteForIssue.isPending || removeIssueVote.isPending} disabled={!profileId} aria-label="Vote for issue">
+        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => void voteConcern.toggle()} loading={voteConcern.pending} disabled={!profileId} aria-label="Vote for issue">
           <ThumbsUp className="h-4 w-4" />
         </Button>
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={handleToggleFavorite} loading={addFavorite.isPending || removeFavorite.isPending} disabled={!profileId} aria-label={currentFavorite ? 'Remove favorite' : 'Add favorite'}>
-          <Star className={cn('h-4 w-4', currentFavorite ? 'fill-current text-amber-500' : '')} />
+        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => void favoriteConcern.toggle()} loading={favoriteConcern.pending} disabled={!profileId} aria-label={favoriteConcern.currentFavorite ? 'Remove favorite' : 'Add favorite'}>
+          <Star className={cn('h-4 w-4', favoriteConcern.currentFavorite ? 'fill-current text-amber-500' : '')} />
         </Button>
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Copy issue link" onClick={() => void navigator.clipboard?.writeText(window.location.href)}>
           <Link2 className="h-4 w-4" />
@@ -733,11 +608,11 @@ export const IssueDetailContent = ({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
             <ReactionBar
-              reactions={issueReactions}
+              reactions={issueReactionConcern.reactions}
               currentProfileId={profileId}
               disabled={!profileId}
-              pending={addIssueReaction.isPending || removeIssueReaction.isPending}
-              onToggle={handleToggleIssueReaction}
+              pending={issueReactionConcern.pending}
+              onToggle={(name, existingReactionId) => void issueReactionConcern.toggle(name, existingReactionId)}
             />
             <Button type="submit" size="sm" loading={updateIssue.isPending}>Save changes</Button>
           </div>
@@ -789,7 +664,6 @@ export const IssueDetailContent = ({
               <IssuePropertiesSidebar
                 issue={issue}
                 organisationId={organisationId}
-                subscribers={subscribers}
                 attachments={attachments}
                 attachmentsLoading={attachmentsLoading}
                 estimatePoints={estimatePoints}
@@ -798,16 +672,8 @@ export const IssueDetailContent = ({
                 teamId={teamId}
                 fileInputKey={fileInputKey}
                 selectedFile={selectedFile}
-                currentSubscriber={currentSubscriber}
-                currentVote={currentVote}
-                votes={votes}
-                watchPending={subscribeToIssue.isPending || unsubscribeFromIssue.isPending}
-                votePending={voteForIssue.isPending || removeIssueVote.isPending}
                 uploadPending={uploadAttachment.isPending}
                 removeAttachmentPending={removeAttachment.isPending}
-                currentProfileId={profileId}
-                onToggleSubscribe={handleToggleSubscribe}
-                onToggleVote={handleToggleVote}
                 onEstimatePointIdChange={setEstimatePointId}
                 onTeamIdChange={setTeamId}
                 onAttachmentFile={handleAttachmentFile}
@@ -870,11 +736,11 @@ export const IssueDetailContent = ({
                   <div className="text-xs text-[var(--color-muted-foreground)]">{formatShortDate(item.created_at.slice(0, 10))}</div>
                   <RichTextEditor value={item.description_json} readOnly />
                   <ReactionBar
-                    reactions={commentReactions.filter((reaction) => reaction.comment_id === item.id)}
+                    reactions={commentReactionConcern.forComment(item.id)}
                     currentProfileId={profileId}
                     disabled={!profileId}
-                    pending={addCommentReaction.isPending || removeCommentReaction.isPending}
-                    onToggle={(name, existingReactionId) => handleToggleCommentReaction(item.id, name, existingReactionId)}
+                    pending={commentReactionConcern.pending}
+                    onToggle={(name, existingReactionId) => void commentReactionConcern.toggle(item.id, name, existingReactionId)}
                   />
                 </article>
               ))}
