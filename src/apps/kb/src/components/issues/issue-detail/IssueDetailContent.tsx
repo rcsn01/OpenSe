@@ -33,8 +33,6 @@ import { useIssues, useUpdateIssue } from '../../../hooks/queries/issues/issue'
 import { useAddIssueLabelLink, useIssueLabelLinks, useRemoveIssueLabelLink } from '../../../hooks/queries/issues/labelLinks'
 import { useCreateIssueLabel, useIssueLabels } from '../../../hooks/queries/issues/labels'
 import { useAddIssueLink, useIssueLinks, useRemoveIssueLink } from '../../../hooks/queries/issues/links'
-import { useOrganisationMemberProfiles } from '../../../hooks/queries/issues/memberProfiles'
-import { useAddIssueMention, useIssueMentions, useRemoveIssueMention } from '../../../hooks/queries/issues/mentions'
 import { useAddCommentReaction, useAddIssueReaction, useCommentReactions, useIssueReactions, useRemoveCommentReaction, useRemoveIssueReaction } from '../../../hooks/queries/issues/reactions'
 import { useAddIssueRelation, useIssueRelations, useRemoveIssueRelation } from '../../../hooks/queries/issues/relations'
 import { useIssueStates } from '../../../hooks/queries/issues/states'
@@ -115,8 +113,6 @@ export const IssueDetailContent = ({
   const { data: teams = [] } = useTeams(organisationId)
   const { data: labels = [] } = useIssueLabels(organisationId, issue.project_id)
   const { data: labelLinks = [] } = useIssueLabelLinks(organisationId, issue.id)
-  const { data: memberProfiles = [] } = useOrganisationMemberProfiles(organisationId)
-  const { data: mentions = [] } = useIssueMentions(organisationId, issue.id)
   const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
   const { data: comments = [], isLoading: commentsLoading } = useIssueComments(organisationId, issue.id)
   const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
@@ -157,8 +153,6 @@ export const IssueDetailContent = ({
   const createLabel = useCreateIssueLabel()
   const addLabelLink = useAddIssueLabelLink()
   const removeLabelLink = useRemoveIssueLabelLink()
-  const addMention = useAddIssueMention()
-  const removeMention = useRemoveIssueMention()
   const [title, setTitle] = useState(issue.title)
   const [priority, setPriority] = useState<IssuePriority>(issue.priority)
   const [stateId, setStateId] = useState(issue.state_id ?? '')
@@ -174,7 +168,6 @@ export const IssueDetailContent = ({
   const [selectedLabelId, setSelectedLabelId] = useState('')
   const [newLabelName, setNewLabelName] = useState('')
   const [newLabelColor, setNewLabelColor] = useState('#64748b')
-  const [selectedMentionId, setSelectedMentionId] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
   const [selectedBlockerIssueId, setSelectedBlockerIssueId] = useState('')
@@ -191,7 +184,6 @@ export const IssueDetailContent = ({
   )
   const {
     availableLabels,
-    availableMentions,
     availableBlockerIssues,
     availableRelationIssues,
     currentSubscriber,
@@ -202,9 +194,9 @@ export const IssueDetailContent = ({
       issue,
       labels,
       labelLinks,
-      memberProfiles,
+      memberProfiles: [],
       assignees: [],
-      mentions,
+      mentions: [],
       cycles: [],
       modules: [],
       cycleLinks: [],
@@ -218,7 +210,7 @@ export const IssueDetailContent = ({
       favorites,
       profileId,
     }),
-    [blockers, favorites, issue, labelLinks, labels, memberProfiles, mentions, profileId, projectIssues, relationType, relations, subscribers, votes],
+    [blockers, favorites, issue, labelLinks, labels, profileId, projectIssues, relationType, relations, subscribers, votes],
   )
   const primaryAssignee = assigneeConcern.items[0]
   const completedState = useMemo(
@@ -603,32 +595,6 @@ export const IssueDetailContent = ({
     }
   }
 
-  const handleAddMention = async () => {
-    if (!selectedMentionId) return
-
-    try {
-      await addMention.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        profileId: selectedMentionId,
-      })
-      setSelectedMentionId('')
-      toast.success('Mention added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add mention')
-    }
-  }
-
-  const handleRemoveMention = async (mentionId: string) => {
-    try {
-      await removeMention.mutateAsync({ organisationId, issueId: issue.id, mentionId })
-      toast.success('Mention removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove mention')
-    }
-  }
-
   const toolbar = (
     <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-background)] px-4">
       <div className="flex min-w-0 items-center gap-2">
@@ -891,11 +857,8 @@ export const IssueDetailContent = ({
                 estimatePointId={estimatePointId}
                 teams={teams}
                 teamId={teamId}
-                mentions={mentions}
                 labelLinks={labelLinks}
-                availableMentions={availableMentions}
                 availableLabels={availableLabels}
-                selectedMentionId={selectedMentionId}
                 selectedLabelId={selectedLabelId}
                 newLabelColor={newLabelColor}
                 newLabelName={newLabelName}
@@ -918,12 +881,9 @@ export const IssueDetailContent = ({
                 onAttachmentFile={handleAttachmentFile}
                 onUploadAttachment={handleUploadAttachment}
                 onRemoveAttachment={handleRemoveAttachment}
-                onSelectedMentionIdChange={setSelectedMentionId}
                 onSelectedLabelIdChange={setSelectedLabelId}
                 onNewLabelColorChange={setNewLabelColor}
                 onNewLabelNameChange={setNewLabelName}
-                onAddMention={handleAddMention}
-                onRemoveMention={handleRemoveMention}
                 onAddLabel={handleAddLabel}
                 onCreateLabel={handleCreateLabel}
                 onRemoveLabel={handleRemoveLabel}

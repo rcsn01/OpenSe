@@ -7,11 +7,9 @@ import type {
   IssueAttachment,
   IssueLabel,
   IssueLabelLink,
-  IssueMention,
   IssueSubscriber,
   IssueVote,
   OpenKbTeam,
-  OrganisationMemberProfile,
 } from '../../types'
 import { formatFileSize } from '../../lib/fileFormatting'
 import { formatLongDate } from '../../lib/dateFormatting'
@@ -19,6 +17,7 @@ import { formatProfileName } from '../../lib/profileFormatting'
 import { useCycleLinksConcern } from './issue-detail/concerns/cycleLinksConcern'
 import { useModuleLinksConcern } from './issue-detail/concerns/moduleLinksConcern'
 import { useAssigneesConcern } from './issue-detail/concerns/assigneesConcern'
+import { useMentionsConcern } from './issue-detail/concerns/mentionsConcern'
 
 export const IssuePropertiesSidebar = ({
   issue,
@@ -30,11 +29,8 @@ export const IssuePropertiesSidebar = ({
   estimatePointId,
   teams,
   teamId,
-  mentions,
   labelLinks,
-  availableMentions,
   availableLabels,
-  selectedMentionId,
   selectedLabelId,
   newLabelColor,
   newLabelName,
@@ -57,12 +53,9 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile,
   onUploadAttachment,
   onRemoveAttachment,
-  onSelectedMentionIdChange,
   onSelectedLabelIdChange,
   onNewLabelColorChange,
   onNewLabelNameChange,
-  onAddMention,
-  onRemoveMention,
   onAddLabel,
   onCreateLabel,
   onRemoveLabel,
@@ -76,11 +69,8 @@ export const IssuePropertiesSidebar = ({
   estimatePointId: string
   teams: OpenKbTeam[]
   teamId: string
-  mentions: IssueMention[]
   labelLinks: IssueLabelLink[]
-  availableMentions: OrganisationMemberProfile[]
   availableLabels: IssueLabel[]
-  selectedMentionId: string
   selectedLabelId: string
   newLabelColor: string
   newLabelName: string
@@ -103,12 +93,9 @@ export const IssuePropertiesSidebar = ({
   onAttachmentFile: (event: ChangeEvent<HTMLInputElement>) => void
   onUploadAttachment: (event: FormEvent<HTMLFormElement>) => void
   onRemoveAttachment: (attachmentId: string, storagePath?: string | null) => void
-  onSelectedMentionIdChange: (value: string) => void
   onSelectedLabelIdChange: (value: string) => void
   onNewLabelColorChange: (value: string) => void
   onNewLabelNameChange: (value: string) => void
-  onAddMention: () => void
-  onRemoveMention: (mentionId: string) => void
   onAddLabel: () => void
   onCreateLabel: (event: FormEvent<HTMLFormElement>) => void
   onRemoveLabel: (linkId: string) => void
@@ -253,21 +240,7 @@ export const IssuePropertiesSidebar = ({
     <CyclesSidebarGroup issue={issue} organisationId={organisationId} />
     <ModulesSidebarGroup issue={issue} organisationId={organisationId} />
     <AssigneesSidebarGroup issue={issue} organisationId={organisationId} />
-    <SidebarLinkGroup
-      title="Mentions"
-      emptyLabel="None"
-      selectedId={selectedMentionId}
-      addLabel={availableMentions.length === 0 ? 'No members' : 'Mention teammate'}
-      icon={<AtSign className="h-3 w-3" />}
-      items={mentions.map((mention) => ({ id: mention.id, label: formatProfileName(mention.profile) }))}
-      options={availableMentions.map((member) => ({
-        value: member.profile_id,
-        label: formatProfileName(member.profile),
-      }))}
-      onSelectedIdChange={onSelectedMentionIdChange}
-      onAdd={onAddMention}
-      onRemove={onRemoveMention}
-    />
+    <MentionsSidebarGroup issue={issue} organisationId={organisationId} />
     <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
       <p className="text-xs font-medium uppercase text-[var(--color-muted-foreground)]">Labels</p>
       <div className="flex flex-wrap gap-2">
@@ -367,6 +340,25 @@ const AssigneesSidebarGroup = ({ issue, organisationId }: { issue: Issue; organi
       onSelectedIdChange={assignees.setSelectedId}
       onAdd={assignees.addSelected}
       onRemove={assignees.removeItem}
+    />
+  )
+}
+
+const MentionsSidebarGroup = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
+  const mentions = useMentionsConcern(issue, organisationId)
+
+  return (
+    <SidebarLinkGroup
+      title="Mentions"
+      emptyLabel="None"
+      selectedId={mentions.selectedId}
+      addLabel={mentions.available.length === 0 ? 'No members' : 'Mention teammate'}
+      icon={<AtSign className="h-3 w-3" />}
+      items={mentions.labeledItems}
+      options={mentions.labeledOptions}
+      onSelectedIdChange={mentions.setSelectedId}
+      onAdd={mentions.addSelected}
+      onRemove={mentions.removeItem}
     />
   )
 }
