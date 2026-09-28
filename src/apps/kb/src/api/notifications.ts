@@ -1,7 +1,11 @@
-import { db } from '../supabaseClient'
+// Notifications (tables notifications / user_notification_preferences) — the
+// per-profile inbox and its preference row (plan §3.7 recipe).
+import type { KbClient } from './client'
+import { liveRows, scoped, unwrap } from './runtime'
+import { notificationKeys } from './notifications/kbKeys'
 import type { OpenKbNotification, OpenKbNotificationPreference } from '../types'
 
-const notificationSelect = `
+const NOTIFICATION_SELECT = `
   id,
   organisation_id,
   project_id,
@@ -19,7 +23,7 @@ const notificationSelect = `
   deleted_at
 `
 
-const notificationPreferenceSelect = `
+const NOTIFICATION_PREFERENCE_SELECT = `
   id,
   organisation_id,
   profile_id,
@@ -32,126 +36,125 @@ const notificationPreferenceSelect = `
   deleted_at
 `
 
-export const fetchNotifications = async ({
-  organisationId,
-  profileId,
-}: {
-  organisationId: string
-  profileId: string
-}): Promise<OpenKbNotification[]> => {
-  const { data, error } = await db
-    .from('notifications')
-    .select(notificationSelect)
-    .eq('organisation_id', organisationId)
-    .eq('profile_id', profileId)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: false })
-    .limit(100)
-
-  if (error) throw error
-
-  return (data ?? []) as unknown as OpenKbNotification[]
-}
-
-export const markNotificationRead = async ({
-  organisationId,
-  notificationId,
-}: {
-  organisationId: string
-  notificationId: string
-}) => {
-  const { error } = await db
-    .from('notifications')
-    .update({ status: 'read' })
-    .eq('organisation_id', organisationId)
-    .eq('id', notificationId)
-
-  if (error) throw error
-}
-
-export const markAllNotificationsRead = async ({
-  organisationId,
-  profileId,
-}: {
-  organisationId: string
-  profileId: string
-}) => {
-  const { error } = await db
-    .from('notifications')
-    .update({ status: 'read' })
-    .eq('organisation_id', organisationId)
-    .eq('profile_id', profileId)
-    .eq('status', 'unread')
-    .is('deleted_at', null)
-
-  if (error) throw error
-}
-
-export const fetchNotificationPreference = async ({
-  organisationId,
-  profileId,
-}: {
-  organisationId: string
-  profileId: string
-}): Promise<OpenKbNotificationPreference | null> => {
-  const { data, error } = await db
-    .from('user_notification_preferences')
-    .select(notificationPreferenceSelect)
-    .eq('organisation_id', organisationId)
-    .eq('profile_id', profileId)
-    .is('deleted_at', null)
-    .maybeSingle()
-
-  if (error) throw error
-
-  return (data ?? null) as OpenKbNotificationPreference | null
-}
-
-export const setIssueNotificationsEnabled = async ({
-  organisationId,
-  profileId,
-  enabled,
-}: {
-  organisationId: string
-  profileId: string
-  enabled: boolean
-}): Promise<OpenKbNotificationPreference> => {
-  const existing = await fetchNotificationPreference({ organisationId, profileId })
-  const payload = {
-    ...(existing?.payload ?? {}),
-    issue_notifications_enabled: enabled,
+export const createNotificationsModule = (client: KbClient) => {
+  const fetch = {
+    list: async ({
+      organisationId,
+      profileId,
+    }: {
+      organisationId: string
+      profileId: string
+    }): Promise<OpenKbNotification[]> => {
+      const rows = await unwrap(
+        liveRows(
+          scoped(client.from('notifications').select(NOTIFICATION_SELECT), organisationId).eq(
+            'profile_id',
+            profileId,
+          ),
+        )
+          .order('created_at', { ascending: false })
+          .limit(100),
+      )
+      return (rows ?? []) as unknown as OpenKbNotification[]
+    },
+    preference: async ({
+      organisationId,
+      profileId,
+    }: {
+      organisationId: string
+      profileId: string
+    }): Promise<OpenKbNotificationPreference | null> => {
+      const row = await unwrap(
+        liveRows(
+          scoped(client.from('user_notification_preferences').select(NOTIFICATION_PREFERENCE_SELECT), organisationId),
+        )
+          .eq('profile_id', profileId)
+          .maybeSingle(),
+      )
+      return (row ?? null) as OpenKbNotificationPreference | null
+    },
   }
 
-  if (existing) {
-    const { data, error } = await db
-      .from('user_notification_preferences')
-      .update({
-        payload,
-        status: enabled ? 'active' : 'muted',
-      })
-      .eq('organisation_id', organisationId)
-      .eq('id', existing.id)
-      .select(notificationPreferenceSelect)
-      .single()
+  const mutations = {
+    markRead: async ({ organisationId, notificationId }: { organisationId: string; notificationId: string }) => {
+      const { error } = await client
+        .from('notifications')
+        .update({ status: 'read' })
+        .eq('organisation_id', organisationId)
+        .eq('id', notificationId)
 
-    if (error) throw error
+      if (error) throw error
+    },
+    markAllRead: async ({ organisationId, profileId }: { organisationId: string; profileId: string }) => {
+      const { error } = await client
+        .from('notifications')
+        .update({ status: 'read' })
+        .eq('organisation_id', organisationId)
+        .eq('profile_id', profileId)
+        .eq('status', 'unread')
+        .is('deleted_at', null)
 
-    return data as OpenKbNotificationPreference
+      if (error) throw error
+    },
+    setIssueNotificationsEnabled: async ({
+      organisationId,
+      profileId,
+      enabled,
+    }: {
+      organisationId: string
+      profileId: string
+      enabled: boolean
+    }): Promise<OpenKbNotificationPreference> => {
+      const existing = await fetch.preference({ organisationId, profileId })
+      const payload = {
+        ...(existing?.payload ?? {}),
+        issue_notifications_enabled: enabled,
+      }
+
+      if (existing) {
+        const row = await unwrap(
+          client
+            .from('user_notification_preferences')
+            .update({
+              payload,
+              status: enabled ? 'active' : 'muted',
+            })
+            .eq('organisation_id', organisationId)
+            .eq('id', existing.id)
+            .select(NOTIFICATION_PREFERENCE_SELECT)
+            .single(),
+        )
+        return row as OpenKbNotificationPreference
+      }
+
+      const row = await unwrap(
+        client
+          .from('user_notification_preferences')
+          .insert({
+            organisation_id: organisationId,
+            profile_id: profileId,
+            name: 'Default notification preferences',
+            status: enabled ? 'active' : 'muted',
+            payload,
+          })
+          .select(NOTIFICATION_PREFERENCE_SELECT)
+          .single(),
+      )
+      return row as OpenKbNotificationPreference
+    },
   }
 
-  const { data, error } = await db
-    .from('user_notification_preferences')
-    .insert({
-      organisation_id: organisationId,
-      profile_id: profileId,
-      name: 'Default notification preferences',
-      status: enabled ? 'active' : 'muted',
-      payload,
-    })
-    .select(notificationPreferenceSelect)
-    .single()
+  const invalidates = {
+    markRead: (input: { organisationId: string; notificationId: string }) => [
+      notificationKeys.all(input.organisationId),
+    ],
+    markAllRead: (input: { organisationId: string; profileId: string }) => [
+      notificationKeys.list(input.organisationId, input.profileId),
+    ],
+    setIssueNotificationsEnabled: (input: { organisationId: string; profileId: string; enabled: boolean }) => [
+      notificationKeys.preference(input.organisationId, input.profileId),
+    ],
+  }
 
-  if (error) throw error
-
-  return data as OpenKbNotificationPreference
+  return { fetch, mutations, invalidates }
 }
