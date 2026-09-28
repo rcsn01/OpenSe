@@ -572,6 +572,13 @@ export const installOpenKbMockSupabase = async (page: Page) => {
     const method = route.request().method();
     if (url.pathname.includes('/rest/v1/rpc/')) {
       const rpc = table;
+      // Mirrors the workflow rule RPCs of
+      // supabase/migrations/20260630090000_open_kb_atomic_workflow_rule_writes.sql:
+      // create inserts the rule and its actions, update soft-deletes the previous
+      // actions before re-inserting, delete soft-deletes the rule and its actions.
+      // The sort-order default (index + 1) * 10 must stay in lockstep with the RPCs'
+      // ordinality * 10 and with parseWorkflowRuleInput in
+      // src/apps/kb/src/lib/workflowContract.ts.
       if (method === 'POST' && ['create_workflow_rule', 'update_workflow_rule', 'delete_workflow_rule'].includes(rpc)) {
         const { p_input: input } = JSON.parse(route.request().postData() || '{}');
 

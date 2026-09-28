@@ -37,7 +37,7 @@ import {
   summarizeWorkflowTrigger,
   workflowActionLabels,
   workflowTriggerLabels,
-} from '../../lib/workflowUtils'
+} from '../../lib/workflowContract'
 
 type DraftAction = {
   [T in WorkflowActionType]: {

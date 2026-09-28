@@ -5,10 +5,15 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   parseWorkflowAction,
+  parseWorkflowRuleActionRow,
   parseWorkflowRuleInput,
   summarizeWorkflowAction,
   summarizeWorkflowTrigger,
-} from '../workflowUtils'
+} from '../workflowContract'
+import {
+  workflowActionContractCases,
+  type WorkflowActionContractCase,
+} from '../workflowContract.cases'
 import type {
   IssueState,
   WorkflowActionConfig,
@@ -16,14 +21,6 @@ import type {
   WorkflowRule,
   WorkflowRuleActionFor,
 } from '../../types'
-
-type SharedActionCase = {
-  id: string
-  action_type: string
-  config: unknown
-  accepts: boolean
-  error_field?: string
-}
 
 const ORG_ID = '11110000-0000-4000-8000-000000000001'
 const PROJECT_ID = '11110000-0000-4000-8000-000000000002'
@@ -59,6 +56,19 @@ const action = <T extends WorkflowActionType>(
   deleted_at: null,
 })
 
+const actionRow = (actionType: string, config: unknown) => ({
+  id: '11110000-0000-4000-8000-000000000008',
+  organisation_id: ORG_ID,
+  project_id: PROJECT_ID,
+  rule_id: RULE_ID,
+  action_type: actionType,
+  config,
+  sort_order: 10,
+  created_at: '2026-06-20T00:00:00.000Z',
+  updated_at: null,
+  deleted_at: null,
+})
+
 const rule = (overrides: Partial<WorkflowRule>): WorkflowRule => ({
   id: RULE_ID,
   organisation_id: ORG_ID,
@@ -75,7 +85,7 @@ const rule = (overrides: Partial<WorkflowRule>): WorkflowRule => ({
   ...overrides,
 })
 
-describe('workflowUtils', () => {
+describe('workflowContract', () => {
   it('summarizes workflow triggers', () => {
     const statesById = new Map([[STATE_ID, state(STATE_ID, 'In Progress')]])
 
@@ -93,7 +103,33 @@ describe('workflowUtils', () => {
     expect(summarizeWorkflowAction(action('create_subtasks', { items: [{ title: 'One' }, { title: '  ' }] }))).toBe('Create subtasks (2)')
   })
 
-  it('shares action-shape cases with the PostgreSQL contract test', () => {
+  it('runs the shared contract cases through the config parser', () => {
+    for (const testCase of workflowActionContractCases) {
+      const result = parseWorkflowAction(testCase.action_type, testCase.config)
+      expect(result.ok, testCase.id).toBe(testCase.accepts)
+      if (result.ok) {
+        expect(result.value.action_type, testCase.id).toBe(testCase.action_type)
+        expect(result.value.config, testCase.id).toEqual(testCase.config)
+      } else {
+        expect(typeof testCase.error_field, `${testCase.id} requires an error_field`).toBe('string')
+        expect(result.error.field, testCase.id).toBe(testCase.error_field)
+      }
+    }
+  })
+
+  it('runs the shared contract cases through the row parser', () => {
+    for (const testCase of workflowActionContractCases) {
+      const row = actionRow(testCase.action_type, testCase.config)
+      if (testCase.accepts) {
+        expect(parseWorkflowRuleActionRow(row), testCase.id).toEqual(row)
+      } else {
+        expect(typeof testCase.error_field, `${testCase.id} requires an error_field`).toBe('string')
+        expect(() => parseWorkflowRuleActionRow(row), testCase.id).toThrow(testCase.error_field)
+      }
+    }
+  })
+
+  it('keeps the typed case fixture in lockstep with the pgTAP block', () => {
     const sql = readFileSync(
       new URL('../../../../../../supabase/tests/open_kb_workflow_action_config_test.sql', import.meta.url),
       'utf8',
@@ -106,32 +142,61 @@ describe('workflowUtils', () => {
       throw new Error(`Expected exactly one workflow action contract JSON block, found ${caseBlocks.length}`)
     }
 
-    let cases: SharedActionCase[]
+    let pgTapCases: WorkflowActionContractCase[]
     try {
       const parsed: unknown = JSON.parse(caseBlocks[0][1])
       if (!Array.isArray(parsed)) throw new Error('the value must be a JSON array')
-      cases = parsed as SharedActionCase[]
+      pgTapCases = parsed as WorkflowActionContractCase[]
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(`Could not parse $workflow_action_contract_cases$: ${message}`)
     }
 
-    const caseIds = cases.map(({ id }) => id)
+    const caseIds = pgTapCases.map(({ id }) => id)
     expect(caseIds.every((id) => typeof id === 'string' && id.trim().length > 0)).toBe(true)
     expect(new Set(caseIds).size).toBe(caseIds.length)
 
-    for (const testCase of cases) {
-      const result = parseWorkflowAction(testCase.action_type, testCase.config)
-      expect(result.ok, testCase.id).toBe(testCase.accepts)
-      if (result.ok) {
-        expect(result.value.action_type, testCase.id).toBe(testCase.action_type)
-        expect(result.value.config, testCase.id).toEqual(testCase.config)
-        expect(result.value.config, testCase.id).not.toHaveProperty('action_type')
-      } else {
-        expect(typeof testCase.error_field, `${testCase.id} requires an error_field`).toBe('string')
-        expect(result.error.field, testCase.id).toBe(testCase.error_field)
-      }
+    const byId = (a: WorkflowActionContractCase, b: WorkflowActionContractCase) => a.id.localeCompare(b.id)
+    expect([...pgTapCases].sort(byId), 'the fixture and the pgTAP block must hold the same cases')
+      .toEqual([...workflowActionContractCases].sort(byId))
+  })
+
+  it('parses a valid action row and rejects a non-object row', () => {
+    const row = actionRow('add_comment', { text: 'Ready' })
+    expect(parseWorkflowRuleActionRow(row)).toEqual(row)
+
+    const populatedRow = { ...row, updated_at: '2026-06-21T00:00:00.000Z', deleted_at: '2026-06-22T00:00:00.000Z' }
+    expect(parseWorkflowRuleActionRow(populatedRow)).toEqual(populatedRow)
+
+    for (const invalid of [null, undefined, 'row', 42, []]) {
+      expect(() => parseWorkflowRuleActionRow(invalid)).toThrow('Invalid workflow action response: expected an object')
     }
+  })
+
+  it('rejects every malformed row-field family with the row parser error', () => {
+    const families: [string, Record<string, unknown>][] = [
+      ['missing id', { id: undefined }],
+      ['non-string id', { id: 42 }],
+      ['non-string organisation_id', { organisation_id: 42 }],
+      ['non-string project_id', { project_id: 42 }],
+      ['non-string rule_id', { rule_id: 42 }],
+      ['non-number sort_order', { sort_order: '10' }],
+      ['non-integer sort_order', { sort_order: 10.5 }],
+      ['non-string created_at', { created_at: null }],
+      ['non-string non-null updated_at', { updated_at: 42 }],
+      ['non-string non-null deleted_at', { deleted_at: 42 }],
+    ]
+
+    for (const [label, overrides] of families) {
+      expect(() => parseWorkflowRuleActionRow({ ...actionRow('add_comment', { text: 'Ready' }), ...overrides }), label)
+        .toThrow(/Invalid workflow action .*: malformed row fields/)
+    }
+  })
+
+  it('reports a malformed config inside an otherwise valid row with the config error', () => {
+    const row = actionRow('add_comment', { text: '   ' })
+    expect(() => parseWorkflowRuleActionRow(row))
+      .toThrow(`Invalid workflow action ${row.id}: text (Comment text is required)`)
   })
 
   it('accepts a shape-valid subtask state ID without resolving it', () => {

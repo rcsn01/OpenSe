@@ -1,3 +1,20 @@
+// Workflow Rule action contract — the single TypeScript owner of which Workflow Rule
+// action configs are valid and which field a violation is reported against, in all
+// three of its forms: panel draft → RPC input (`parseWorkflowRuleInput`), action
+// config (`parseWorkflowAction`), and DB row → domain object
+// (`parseWorkflowRuleActionRow`).
+//
+// The database backstop `kb.validate_workflow_action_config`
+// (supabase/migrations/20260630100000_open_kb_workflow_action_contract.sql)
+// re-expresses the same shape rules in plpgsql and additionally enforces the
+// referential checks (member seats, organisation/project scope, state references)
+// that this module deliberately leaves behind the database seam.
+//
+// The shared case set that pins both implementations lives in
+// ./workflowContract.cases.ts and is mirrored into the pgTAP block of
+// supabase/tests/open_kb_workflow_action_config_test.sql; the parity test in
+// ./__tests__/workflowContract.test.ts keeps the two sets in lockstep.
+
 import type {
   IssueState,
   WorkflowActionConfig,
@@ -262,5 +279,41 @@ export const parseWorkflowRuleInput = ({
   return {
     ok: true,
     value: { name, trigger_event, state_id, actions: parsedActions },
+  }
+}
+
+// Row contract — DB row → domain object, moved verbatim from api/workflows.ts.
+// Throws Error on any malformed field; the fetch layer lets that reject the whole query.
+export const parseWorkflowRuleActionRow = (value: unknown): WorkflowRuleAction => {
+  if (!isRecord(value)) throw new Error('Invalid workflow action response: expected an object')
+
+  const parsed = parseWorkflowAction(value.action_type, value.config)
+  const actionId = typeof value.id === 'string' ? value.id : 'unknown'
+  if (!parsed.ok) {
+    throw new Error(`Invalid workflow action ${actionId}: ${parsed.error.field} (${parsed.error.message})`)
+  }
+
+  if (typeof value.id !== 'string'
+    || typeof value.organisation_id !== 'string'
+    || typeof value.project_id !== 'string'
+    || typeof value.rule_id !== 'string'
+    || typeof value.sort_order !== 'number'
+    || !Number.isInteger(value.sort_order)
+    || typeof value.created_at !== 'string'
+    || (value.updated_at !== null && typeof value.updated_at !== 'string')
+    || (value.deleted_at !== null && typeof value.deleted_at !== 'string')) {
+    throw new Error(`Invalid workflow action ${actionId}: malformed row fields`)
+  }
+
+  return {
+    id: value.id,
+    organisation_id: value.organisation_id,
+    project_id: value.project_id,
+    rule_id: value.rule_id,
+    sort_order: value.sort_order,
+    created_at: value.created_at,
+    updated_at: value.updated_at,
+    deleted_at: value.deleted_at,
+    ...parsed.value,
   }
 }
