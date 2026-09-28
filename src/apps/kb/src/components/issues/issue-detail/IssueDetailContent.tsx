@@ -27,26 +27,23 @@ import { ReactionBar } from '../IssueReactions'
 import { getProjectIssuePath, getProjectListPath } from '../../../lib/projectRoutes'
 import { useIssueActivities } from '../../../hooks/queries/issues/activities'
 import { useIssueAttachments } from '../../../hooks/queries/issues/attachments'
-import { useAddIssueBlocker, useIssueBlockers, useRemoveIssueBlocker } from '../../../hooks/queries/issues/blockers'
 import { useCreateIssueComment, useIssueComments } from '../../../hooks/queries/issues/comments'
-import { useIssues, useUpdateIssue } from '../../../hooks/queries/issues/issue'
-import { useAddIssueLink, useIssueLinks, useRemoveIssueLink } from '../../../hooks/queries/issues/links'
-import { useAddIssueRelation, useIssueRelations, useRemoveIssueRelation } from '../../../hooks/queries/issues/relations'
+import { useUpdateIssue } from '../../../hooks/queries/issues/issue'
 import { useIssueStates } from '../../../hooks/queries/issues/states'
 import { useEstimatePoints } from '../../../hooks/queries/usePlanning'
 import { useTeams } from '../../../hooks/queries/useTeams'
 import { useRecordRecentVisitOnce } from '../../../hooks/queries/usePersonal'
-import type { Issue, IssueLinkType, IssuePriority, IssueRelationType } from '../../../types'
+import type { Issue, IssuePriority } from '../../../types'
 import {
   formatIssueKey,
   issuePriorityOptions as priorityOptions,
 } from '../../../lib/issueFormatting'
 import { formatShortDate } from '../../../lib/dateFormatting'
 import { formatProfileName } from '../../../lib/profileFormatting'
-import { deriveIssueDetailSelections } from './issueDetailDerived'
 import { useCycleLinksConcern } from './concerns/cycleLinksConcern'
 import { useModuleLinksConcern } from './concerns/moduleLinksConcern'
 import { useAssigneesConcern } from './concerns/assigneesConcern'
+import { useBlockersConcern } from './concerns/blockersConcern'
 import { useAttachmentsConcern } from './concerns/attachmentsConcern'
 import { useVotesConcern } from './concerns/votesConcern'
 import { useFavoritesConcern } from './concerns/favoritesConcern'
@@ -114,10 +111,6 @@ export const IssueDetailContent = ({
   const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
   const { data: comments = [], isLoading: commentsLoading } = useIssueComments(organisationId, issue.id)
   const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
-  const { data: projectIssues = [] } = useIssues(organisationId, { project_id: issue.project_id })
-  const { data: blockers = [] } = useIssueBlockers(organisationId, issue.id)
-  const { data: relations = [] } = useIssueRelations(organisationId, issue.id)
-  const { data: issueLinks = [] } = useIssueLinks(organisationId, issue.id)
   const { data: activities = [], isLoading: activitiesLoading } = useIssueActivities(organisationId, issue.id)
   const cycleConcern = useCycleLinksConcern(issue, organisationId)
   const moduleConcern = useModuleLinksConcern(issue, organisationId)
@@ -127,14 +120,9 @@ export const IssueDetailContent = ({
   const favoriteConcern = useFavoritesConcern(issue, organisationId, profileId)
   const issueReactionConcern = useIssueReactionsConcern(issue, organisationId, profileId)
   const commentReactionConcern = useCommentReactionsConcern(issue, organisationId, profileId)
+  const blockersConcern = useBlockersConcern(issue, organisationId)
   const updateIssue = useUpdateIssue()
   const createComment = useCreateIssueComment()
-  const addBlocker = useAddIssueBlocker()
-  const removeBlocker = useRemoveIssueBlocker()
-  const addRelation = useAddIssueRelation()
-  const removeRelation = useRemoveIssueRelation()
-  const addLink = useAddIssueLink()
-  const removeLink = useRemoveIssueLink()
   const recordRecentVisitOnce = useRecordRecentVisitOnce()
   const [title, setTitle] = useState(issue.title)
   const [priority, setPriority] = useState<IssuePriority>(issue.priority)
@@ -148,43 +136,11 @@ export const IssueDetailContent = ({
   })
   const [comment, setComment] = useState<RichTextEditorValue | null>(null)
   const [commentEditorKey, setCommentEditorKey] = useState(0)
-  const [selectedBlockerIssueId, setSelectedBlockerIssueId] = useState('')
-  const [selectedRelationIssueId, setSelectedRelationIssueId] = useState('')
-  const [relationType, setRelationType] = useState<IssueRelationType>('related')
-  const [linkTitle, setLinkTitle] = useState('')
-  const [linkUrl, setLinkUrl] = useState('')
-  const [linkType, setLinkType] = useState<IssueLinkType>('external')
   const [activityTab, setActivityTab] = useState<'comments' | 'activity'>('comments')
 
   const issueKey = useMemo(
     () => formatIssueKey(issue),
     [issue],
-  )
-  const {
-    availableBlockerIssues,
-    availableRelationIssues,
-  } = useMemo(
-    () => deriveIssueDetailSelections({
-      issue,
-      labels: [],
-      labelLinks: [],
-      memberProfiles: [],
-      assignees: [],
-      mentions: [],
-      cycles: [],
-      modules: [],
-      cycleLinks: [],
-      moduleLinks: [],
-      blockers,
-      relations,
-      projectIssues,
-      relationType,
-      subscribers: [],
-      votes: [],
-      favorites: [],
-      profileId,
-    }),
-    [blockers, issue, profileId, projectIssues, relationType, relations],
   )
   const primaryAssignee = assigneeConcern.items[0]
   const completedState = useMemo(
@@ -282,90 +238,6 @@ export const IssueDetailContent = ({
       toast.success('Comment added')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to add comment')
-    }
-  }
-
-  const handleAddBlocker = async () => {
-    if (!selectedBlockerIssueId) return
-
-    try {
-      await addBlocker.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        blockerIssueId: selectedBlockerIssueId,
-      })
-      setSelectedBlockerIssueId('')
-      toast.success('Blocker added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add blocker')
-    }
-  }
-
-  const handleRemoveBlocker = async (blockerId: string) => {
-    try {
-      await removeBlocker.mutateAsync({ organisationId, issueId: issue.id, blockerId })
-      toast.success('Blocker removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove blocker')
-    }
-  }
-
-  const handleAddRelation = async () => {
-    if (!selectedRelationIssueId) return
-
-    try {
-      await addRelation.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        relatedIssueId: selectedRelationIssueId,
-        relationType,
-      })
-      setSelectedRelationIssueId('')
-      toast.success('Relation added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add relation')
-    }
-  }
-
-  const handleRemoveRelation = async (relationId: string) => {
-    try {
-      await removeRelation.mutateAsync({ organisationId, issueId: issue.id, relationId })
-      toast.success('Relation removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove relation')
-    }
-  }
-
-  const handleAddLink = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!linkUrl.trim()) return
-
-    try {
-      await addLink.mutateAsync({
-        organisationId,
-        projectId: issue.project_id,
-        issueId: issue.id,
-        title: linkTitle,
-        url: linkUrl,
-        linkType,
-      })
-      setLinkTitle('')
-      setLinkUrl('')
-      setLinkType('external')
-      toast.success('Link added')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add link')
-    }
-  }
-
-  const handleRemoveLink = async (linkId: string) => {
-    try {
-      await removeLink.mutateAsync({ organisationId, issueId: issue.id, linkId })
-      toast.success('Link removed')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove link')
     }
   }
 
@@ -508,9 +380,9 @@ export const IssueDetailContent = ({
 
             <IssueInlineRow label="Dependencies">
               <div className="space-y-2">
-                {blockers.length === 0 ? (
+                {blockersConcern.blockers.length === 0 ? (
                   <span className="text-[var(--color-muted-foreground)]">No dependencies</span>
-                ) : blockers.map((blocker) => (
+                ) : blockersConcern.blockers.map((blocker) => (
                   <div key={blocker.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
                     <span className="text-amber-700">Blocked by</span>
                     <span className="text-[var(--color-muted-foreground)]">·</span>
@@ -524,12 +396,12 @@ export const IssueDetailContent = ({
                 <div className="flex max-w-xl gap-2 pt-1">
                   <Select
                     className="h-8 border border-[var(--color-border)] bg-[var(--color-background)]"
-                    value={selectedBlockerIssueId}
-                    onChange={(event) => setSelectedBlockerIssueId(event.target.value)}
-                    placeholder={availableBlockerIssues.length === 0 ? 'No issues to add' : 'Add dependencies'}
-                    options={availableBlockerIssues.map((item) => ({ value: item.id, label: `${formatIssueKey(item)} · ${item.title}` }))}
+                    value={blockersConcern.selectedIssueId}
+                    onChange={(event) => blockersConcern.setSelectedIssueId(event.target.value)}
+                    placeholder={blockersConcern.availableIssues.length === 0 ? 'No issues to add' : 'Add dependencies'}
+                    options={blockersConcern.availableIssues.map((item) => ({ value: item.id, label: `${formatIssueKey(item)} · ${item.title}` }))}
                   />
-                  <Button type="button" size="icon" variant="outline" className="h-8 w-8" aria-label="Add dependency" onClick={handleAddBlocker} disabled={!selectedBlockerIssueId} loading={addBlocker.isPending}>
+                  <Button type="button" size="icon" variant="outline" className="h-8 w-8" aria-label="Add dependency" onClick={() => void blockersConcern.addSelected()} disabled={!blockersConcern.selectedIssueId} loading={blockersConcern.addPending}>
                     <Plus className="h-4 w-4" />
                   </Button>
                 </div>
@@ -633,34 +505,7 @@ export const IssueDetailContent = ({
                 onEstimatePointIdChange={setEstimatePointId}
                 onTeamIdChange={setTeamId}
               />
-              <IssueConnectionsSection
-                blockers={blockers}
-                relations={relations}
-                issueLinks={issueLinks}
-                availableBlockerIssues={availableBlockerIssues}
-                availableRelationIssues={availableRelationIssues}
-                selectedBlockerIssueId={selectedBlockerIssueId}
-                selectedRelationIssueId={selectedRelationIssueId}
-                relationType={relationType}
-                linkTitle={linkTitle}
-                linkUrl={linkUrl}
-                linkType={linkType}
-                addBlockerPending={addBlocker.isPending}
-                addRelationPending={addRelation.isPending}
-                addLinkPending={addLink.isPending}
-                onSelectedBlockerIssueChange={setSelectedBlockerIssueId}
-                onSelectedRelationIssueChange={setSelectedRelationIssueId}
-                onRelationTypeChange={setRelationType}
-                onLinkTitleChange={setLinkTitle}
-                onLinkUrlChange={setLinkUrl}
-                onLinkTypeChange={setLinkType}
-                onAddBlocker={handleAddBlocker}
-                onRemoveBlocker={handleRemoveBlocker}
-                onAddRelation={handleAddRelation}
-                onRemoveRelation={handleRemoveRelation}
-                onAddLink={handleAddLink}
-                onRemoveLink={handleRemoveLink}
-              />
+              <IssueConnectionsSection issue={issue} organisationId={organisationId} />
             </div>
           </details>
         </div>

@@ -2,9 +2,12 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Input, Select } from '@repo/ui'
 import { Link2, Plus, X } from 'lucide-react'
-import type { Issue, IssueBlocker, IssueExternalLink, IssueLinkType, IssueRelation, IssueRelationType } from '../../types'
+import type { Issue, IssueLinkType, IssueRelationType } from '../../types'
 import { formatIssueKey } from '../../lib/issueFormatting'
 import { getProjectIssuePath } from '../../lib/projectRoutes'
+import { useBlockersConcern } from './issue-detail/concerns/blockersConcern'
+import { useRelationsConcern } from './issue-detail/concerns/relationsConcern'
+import { useLinksConcern } from './issue-detail/concerns/linksConcern'
 
 const relationTypeOptions: Array<{ value: IssueRelationType; label: string }> = [
   { value: 'related', label: 'Related' },
@@ -20,61 +23,49 @@ const linkTypeOptions: Array<{ value: IssueLinkType; label: string }> = [
   { value: 'support', label: 'Support' },
 ]
 
-export const IssueConnectionsSection = ({
-  blockers,
-  relations,
-  issueLinks,
-  availableBlockerIssues,
-  availableRelationIssues,
-  selectedBlockerIssueId,
-  selectedRelationIssueId,
-  relationType,
-  linkTitle,
-  linkUrl,
-  linkType,
-  addBlockerPending,
-  addRelationPending,
-  addLinkPending,
-  onSelectedBlockerIssueChange,
-  onSelectedRelationIssueChange,
-  onRelationTypeChange,
-  onLinkTitleChange,
-  onLinkUrlChange,
-  onLinkTypeChange,
-  onAddBlocker,
-  onRemoveBlocker,
-  onAddRelation,
-  onRemoveRelation,
-  onAddLink,
-  onRemoveLink,
-}: {
-  blockers: IssueBlocker[]
-  relations: IssueRelation[]
-  issueLinks: IssueExternalLink[]
-  availableBlockerIssues: Issue[]
-  availableRelationIssues: Issue[]
-  selectedBlockerIssueId: string
-  selectedRelationIssueId: string
-  relationType: IssueRelationType
-  linkTitle: string
-  linkUrl: string
-  linkType: IssueLinkType
-  addBlockerPending: boolean
-  addRelationPending: boolean
-  addLinkPending: boolean
-  onSelectedBlockerIssueChange: (value: string) => void
-  onSelectedRelationIssueChange: (value: string) => void
-  onRelationTypeChange: (value: IssueRelationType) => void
-  onLinkTitleChange: (value: string) => void
-  onLinkUrlChange: (value: string) => void
-  onLinkTypeChange: (value: IssueLinkType) => void
-  onAddBlocker: () => void
-  onRemoveBlocker: (blockerId: string) => void
-  onAddRelation: () => void
-  onRemoveRelation: (relationId: string) => void
-  onAddLink: (event: FormEvent<HTMLFormElement>) => void
-  onRemoveLink: (linkId: string) => void
-}) => (
+export const IssueConnectionsSection = ({ issue, organisationId }: { issue: Issue; organisationId: string }) => {
+  const blockersConcern = useBlockersConcern(issue, organisationId)
+  const relationsConcern = useRelationsConcern(issue, organisationId)
+  const linksConcern = useLinksConcern(issue, organisationId)
+
+  const {
+    blockers,
+    availableIssues: availableBlockerIssues,
+    selectedIssueId: selectedBlockerIssueId,
+    setSelectedIssueId: onSelectedBlockerIssueChange,
+    addSelected: onAddBlocker,
+    removeItem: onRemoveBlocker,
+    addPending: addBlockerPending,
+  } = blockersConcern
+  const {
+    relations,
+    availableIssues: availableRelationIssues,
+    selectedIssueId: selectedRelationIssueId,
+    setSelectedIssueId: onSelectedRelationIssueChange,
+    relationType,
+    setRelationType: onRelationTypeChange,
+    addSelected: onAddRelation,
+    removeItem: onRemoveRelation,
+    addPending: addRelationPending,
+  } = relationsConcern
+  const {
+    issueLinks,
+    title: linkTitle,
+    setTitle: onLinkTitleChange,
+    url: linkUrl,
+    setUrl: onLinkUrlChange,
+    linkType,
+    setLinkType: onLinkTypeChange,
+    addSelected: addLink,
+    removeItem: onRemoveLink,
+    addPending: addLinkPending,
+  } = linksConcern
+  const onAddLink = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void addLink()
+  }
+
+  return (
   <section className="space-y-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
     <div className="flex items-center justify-between gap-3">
       <div className="inline-flex items-center gap-2">
@@ -202,4 +193,5 @@ export const IssueConnectionsSection = ({
       </div>
     </div>
   </section>
-)
+  )
+}
