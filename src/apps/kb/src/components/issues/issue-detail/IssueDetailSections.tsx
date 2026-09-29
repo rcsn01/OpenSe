@@ -8,7 +8,6 @@ import { IssueConnectionsSection } from '../IssueConnectionsSection'
 import { IssuePropertiesSidebar } from '../IssuePropertiesSidebar'
 import { ReactionBar } from '../IssueReactions'
 import { getProjectIssuePath } from '../../../lib/projectRoutes'
-import { useIssueAttachments } from '../../../hooks/queries/issues/attachments'
 import type { Issue } from '../../../types'
 import { formatIssueKey, issuePriorityOptions as priorityOptions } from '../../../lib/issueFormatting'
 import { formatProfileName } from '../../../lib/profileFormatting'
@@ -51,11 +50,11 @@ export const IssueDetailSections = ({
   dueDateRow: ReactNode
 }) => {
   const draft = useIssueDraft()
-  const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
   const cycleConcern = useCycleLinksConcern(issue, organisationId)
   const moduleConcern = useModuleLinksConcern(issue, organisationId)
   const assigneeConcern = useAssigneesConcern(issue, organisationId)
   const attachmentConcern = useAttachmentsConcern(issue, organisationId)
+  const { attachments, attachmentsLoading } = attachmentConcern
   const issueReactionConcern = useIssueReactionsConcern(issue, organisationId, profileId)
   const blockersConcern = useBlockersConcern(issue, organisationId)
   const issueKey = useMemo(() => formatIssueKey(issue), [issue])

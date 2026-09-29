@@ -1,10 +1,19 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import type { IssueAttachment } from '../../../../types'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+type AttachmentQueryResult = {
+  data: IssueAttachment[] | undefined
+  isLoading: boolean
+  isError?: boolean
+  error?: Error | null
+}
+
 const {
   queryHookMock,
+  attachmentsQueryMock,
   mutationHookMock,
   updateIssueHookMock,
   authHookMock,
@@ -16,6 +25,7 @@ const {
   const recordVisit = vi.fn()
   return {
     queryHookMock: vi.fn(() => ({ data: [], isLoading: false })),
+    attachmentsQueryMock: vi.fn<() => AttachmentQueryResult>(() => ({ data: [], isLoading: false })),
     mutationHookMock: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({ id: 'created' }), isPending: false })),
     updateIssueHookMock: vi.fn(() => ({
       mutate: vi.fn(),
@@ -39,7 +49,7 @@ vi.mock('../../../editor', () => ({
 }))
 vi.mock('../../../../hooks/queries/issues/activities', () => ({ useIssueActivities: queryHookMock }))
 vi.mock('../../../../hooks/queries/issues/attachments', () => ({
-  useIssueAttachments: queryHookMock,
+  useIssueAttachments: attachmentsQueryMock,
   useUploadIssueAttachment: mutationHookMock,
   useRemoveIssueAttachment: mutationHookMock,
 }))
@@ -125,7 +135,7 @@ vi.mock('../../../../hooks/queries/usePlanning', () => ({
 vi.mock('../../../../hooks/queries/useTeams', () => ({ useTeams: queryHookMock }))
 
 import { IssueDetailContent } from '../IssueDetailContent'
-import { ORG, issueDetailWrapper, makeIssue } from './issueDetailTestUtils'
+import { ORG, issueDetailWrapper, makeAttachment, makeIssue } from './issueDetailTestUtils'
 
 const issue = makeIssue()
 
@@ -141,9 +151,59 @@ const renderIssueDetail = (props: { mode?: 'expanded' | 'pane'; hideToolbar?: bo
 
 beforeEach(() => {
   vi.clearAllMocks()
+  attachmentsQueryMock.mockReturnValue({ data: [], isLoading: false })
 })
 
+const openAdvancedProperties = () => fireEvent.click(screen.getByText('Advanced properties and links'))
+
+const getSidebarAttachmentBlock = () => {
+  const heading = screen.getByText('Attachments', { selector: 'p' })
+  const block = heading.parentElement?.parentElement
+  if (!block) throw new Error('Could not find the sidebar Attachments block')
+  return within(block)
+}
+
 describe('IssueDetailContent', () => {
+  it('renders a populated Attachment in both presentations', () => {
+    const fileName = 'shared-attachment.txt'
+    attachmentsQueryMock.mockReturnValue({
+      data: [makeAttachment('attachment-1', { name: fileName })],
+      isLoading: false,
+    })
+    renderIssueDetail()
+
+    openAdvancedProperties()
+
+    expect(screen.getAllByText(fileName)).toHaveLength(2)
+    expect(getSidebarAttachmentBlock().getByText('1')).toBeInTheDocument()
+  })
+
+  it('keeps the empty states after an initial query error', () => {
+    attachmentsQueryMock.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error('offline'),
+    })
+    renderIssueDetail()
+
+    openAdvancedProperties()
+
+    expect(screen.getByText('No attachments.')).toBeInTheDocument()
+    expect(getSidebarAttachmentBlock().getByText('None')).toBeInTheDocument()
+  })
+
+  it('shows loading in both presentations without empty-state text', () => {
+    attachmentsQueryMock.mockReturnValue({ data: undefined, isLoading: true })
+    renderIssueDetail()
+
+    openAdvancedProperties()
+
+    expect(screen.getAllByText('Loading attachments...')).toHaveLength(2)
+    expect(screen.queryByText('No attachments.')).not.toBeInTheDocument()
+    expect(getSidebarAttachmentBlock().queryByText('None')).not.toBeInTheDocument()
+  })
+
   it('renders the expanded detail surface and records the visit once', () => {
     const { container } = renderIssueDetail({ mode: 'expanded' })
 

@@ -2,8 +2,7 @@ import type { ReactNode } from 'react'
 import { useAuth } from '@repo/shared/auth/context'
 import { Badge, Button, Input, Select } from '@repo/ui'
 import { AtSign, Bell, Download, Paperclip, Plus, ThumbsUp, Trash2, X } from 'lucide-react'
-import type { EstimatePoint, Issue, IssueAttachment, OpenKbTeam } from '../../types'
-import { useIssueAttachments } from '../../hooks/queries/issues/attachments'
+import type { EstimatePoint, Issue, OpenKbTeam } from '../../types'
 import { useEstimatePoints } from '../../hooks/queries/usePlanning'
 import { useTeams } from '../../hooks/queries/useTeams'
 import { useIssueDraft } from './issue-detail/draft'
@@ -25,8 +24,6 @@ type IssuePropertiesSidebarProps = {
 }
 
 type IssuePropertiesSidebarContentProps = IssuePropertiesSidebarProps & {
-  attachments: IssueAttachment[]
-  attachmentsLoading: boolean
   estimatePoints: EstimatePoint[]
   estimatePointId: string
   teams: OpenKbTeam[]
@@ -46,7 +43,6 @@ export const IssuePropertiesSidebar = ({ issue, organisationId }: IssuePropertie
   const voteConcern = useVotesConcern(issue, organisationId, profileId)
   const attachmentConcern = useAttachmentsConcern(issue, organisationId)
   const draft = useIssueDraft()
-  const { data: attachments = [], isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
   const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
   const { data: teams = [] } = useTeams(organisationId)
 
@@ -54,8 +50,6 @@ export const IssuePropertiesSidebar = ({ issue, organisationId }: IssuePropertie
     <IssuePropertiesSidebarContent
       issue={issue}
       organisationId={organisationId}
-      attachments={attachments}
-      attachmentsLoading={attachmentsLoading}
       estimatePoints={estimatePoints}
       estimatePointId={draft.estimatePointId}
       onEstimatePointIdChange={draft.setEstimatePointId}
@@ -73,8 +67,6 @@ export const IssuePropertiesSidebar = ({ issue, organisationId }: IssuePropertie
 const IssuePropertiesSidebarContent = ({
   issue,
   organisationId,
-  attachments,
-  attachmentsLoading,
   estimatePoints,
   estimatePointId,
   teams,
@@ -151,7 +143,7 @@ const IssuePropertiesSidebarContent = ({
     <div className="space-y-3 border-t border-[var(--color-border)] pt-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-medium uppercase text-[var(--color-muted-foreground)]">Attachments</p>
-        <Badge variant="neutral">{attachments.length}</Badge>
+        <Badge variant="neutral">{attachmentConcern.attachments.length}</Badge>
       </div>
       <form onSubmit={(event) => { event.preventDefault(); void attachmentConcern.uploadSelected() }} className="space-y-2">
         <Input
@@ -166,13 +158,13 @@ const IssuePropertiesSidebarContent = ({
           Upload
         </Button>
       </form>
-      {attachmentsLoading ? (
+      {attachmentConcern.attachmentsLoading ? (
         <p className="text-xs text-[var(--color-muted-foreground)]">Loading attachments...</p>
-      ) : attachments.length === 0 ? (
+      ) : attachmentConcern.attachments.length === 0 ? (
         <p className="text-xs text-[var(--color-muted-foreground)]">None</p>
       ) : (
         <div className="divide-y divide-[var(--color-border)] rounded-[var(--radius-md)] border border-[var(--color-border)]">
-          {attachments.map((attachment) => (
+          {attachmentConcern.attachments.map((attachment) => (
             <div key={attachment.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-2">
               <div className="min-w-0">
                 <div className="truncate text-xs font-medium">{attachment.name ?? attachment.metadata.file_name}</div>

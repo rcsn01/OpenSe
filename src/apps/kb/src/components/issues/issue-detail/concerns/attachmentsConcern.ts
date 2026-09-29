@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { useRemoveIssueAttachment, useUploadIssueAttachment } from '../../../../hooks/queries/issues/attachments'
+import { useIssueAttachments, useRemoveIssueAttachment, useUploadIssueAttachment } from '../../../../hooks/queries/issues/attachments'
 import type { Issue } from '../../../../types'
 import { runIssueCommand } from '../commands'
 
 export const useAttachmentsConcern = (issue: Issue, organisationId: string) => {
+  const { data: attachments, isLoading: attachmentsLoading } = useIssueAttachments(organisationId, issue.id)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
   const uploadAttachment = useUploadIssueAttachment()
@@ -39,6 +40,8 @@ export const useAttachmentsConcern = (issue: Issue, organisationId: string) => {
     )
 
   return {
+    attachments: attachments ?? [],
+    attachmentsLoading,
     selectedFile,
     fileInputKey,
     handleFileChange,
