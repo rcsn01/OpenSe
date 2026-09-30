@@ -53,10 +53,44 @@ test.describe('Open-KB Interactions', () => {
     await expect(openKbPage.getByLabel('Priority')).toHaveValue('high');
   });
 
+  test('creates a task from the project timeline', async ({ openKbPage }) => {
+    await openKbPage.goto(`/projects/${PROJECT_ID}/timeline`, { waitUntil: 'domcontentloaded' });
+
+    const timeline = openKbPage.getByTestId('project-timeline');
+    await expect(timeline).toBeVisible();
+    await expect(timeline.getByRole('button')).toHaveCount(1);
+    for (const name of ['Add task options', 'Filter', 'Sort', 'Group', 'Options', 'Search tasks']) {
+      await expect(timeline.getByRole('button', { name, exact: true })).toHaveCount(0);
+    }
+
+    const addTaskButton = timeline.getByRole('button', { name: 'Add task', exact: true });
+    await addTaskButton.click();
+    const createDialog = openKbPage.getByRole('dialog');
+    await expect(createDialog).toBeVisible();
+    await expect(openKbPage.getByRole('heading', { name: 'New task', exact: true })).toBeVisible();
+
+    await openKbPage.getByRole('button', { name: 'Close dialog' }).click();
+    await expect(createDialog).toHaveCount(0);
+    await openKbPage.setViewportSize({ width: 390, height: 844 });
+    const buttonBox = await addTaskButton.boundingBox();
+    if (!buttonBox) throw new Error('Timeline Add task button has no visible box at narrow width');
+    const viewportSize = await openKbPage.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    expect(buttonBox.x).toBeGreaterThanOrEqual(0);
+    expect(buttonBox.y).toBeGreaterThanOrEqual(0);
+    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(viewportSize.width);
+    expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(viewportSize.height);
+  });
+
   test('updates a task and adds a rich text comment', async ({ openKbPage }) => {
     await openKbPage.goto(`/projects/${PROJECT_ID}/issues/11110000-0000-4000-8000-00000000e2e2`, { waitUntil: 'domcontentloaded' });
 
     await openKbPage.getByText('Advanced properties and links').click();
+    await expect(openKbPage.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+    await expect(openKbPage.getByRole('button', { name: 'More issue actions' })).toHaveCount(0);
+    await expect(openKbPage.getByRole('button', { name: 'Add project metadata' })).toHaveCount(0);
+    await expect(openKbPage.getByRole('heading', { name: 'Subtasks' })).toHaveCount(0);
+    await expect(openKbPage.getByRole('button', { name: 'Add subtask' })).toHaveCount(0);
+    await expect(openKbPage.getByText('Type to add a subtask...')).toHaveCount(0);
     await expect(openKbPage.getByText('Team', { exact: true })).toBeVisible();
     await expect(openKbPage.getByText('Estimate', { exact: true })).toBeVisible();
     await expect(openKbPage.getByRole('button', { name: 'Watch' })).toBeVisible();

@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { EmptyState } from '@repo/ui'
-import { ArrowUpDown, ChevronDown, ListFilter, Plus, Search, SlidersHorizontal, TableProperties } from 'lucide-react'
+import { ChevronDown, Plus } from 'lucide-react'
 
 import { addDays, dayKey, formatShortDate } from '../../../lib/dateFormatting'
 import { formatIssueKey } from '../../../lib/issueFormatting'
@@ -52,44 +52,14 @@ const scrollEdgeThreshold = 480
 
 const ProjectTimelineToolbar = ({ onCreateIssue }: { onCreateIssue: () => void }) => (
   <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--color-border)] px-4">
-    <div className="flex items-center gap-0">
-      <button
-        type="button"
-        onClick={onCreateIssue}
-        className="inline-flex h-8 items-center gap-2 rounded-l-[var(--radius-md)] border border-[var(--color-border)] px-3 text-sm font-medium hover:bg-[var(--color-muted)]"
-      >
-        <Plus className="h-4 w-4" />
-        Add task
-      </button>
-      <button
-        type="button"
-        className="inline-flex h-8 w-8 items-center justify-center rounded-r-[var(--radius-md)] border border-l-0 border-[var(--color-border)] hover:bg-[var(--color-muted)]"
-        aria-label="Add task options"
-      >
-        <ChevronDown className="h-4 w-4" />
-      </button>
-    </div>
-    <div className="flex items-center gap-5 text-xs font-medium text-[var(--color-muted-foreground)]">
-      <button type="button" className="inline-flex items-center gap-1.5 hover:text-[var(--color-foreground)]">
-        <ListFilter className="h-3.5 w-3.5" />
-        Filter
-      </button>
-      <button type="button" className="inline-flex items-center gap-1.5 hover:text-[var(--color-foreground)]">
-        <ArrowUpDown className="h-3.5 w-3.5" />
-        Sort
-      </button>
-      <button type="button" className="inline-flex items-center gap-1.5 hover:text-[var(--color-foreground)]">
-        <TableProperties className="h-3.5 w-3.5" />
-        Group
-      </button>
-      <button type="button" className="inline-flex items-center gap-1.5 hover:text-[var(--color-foreground)]">
-        <SlidersHorizontal className="h-3.5 w-3.5" />
-        Options
-      </button>
-      <button type="button" className="inline-flex items-center hover:text-[var(--color-foreground)]" aria-label="Search tasks">
-        <Search className="h-4 w-4" />
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={onCreateIssue}
+      className="inline-flex h-8 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 text-sm font-medium hover:bg-[var(--color-muted)]"
+    >
+      <Plus className="h-4 w-4" />
+      Add task
+    </button>
   </div>
 )
 

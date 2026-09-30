@@ -5,9 +5,6 @@ import {
   Check,
   Link2,
   Maximize2,
-  MoreHorizontal,
-  Plus,
-  Share2,
   Star,
   ThumbsUp,
   X,
@@ -62,14 +59,6 @@ export const IssueDetailToolbar = ({
 
       <div className="flex shrink-0 items-center gap-2">
         <IssueDetailAvatar profile={primaryAssignee?.profile} />
-        <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]" aria-label="Add assignee">
-          <Plus className="h-4 w-4" />
-        </button>
-        <Button type="button" variant="outline" size="sm">
-          <Share2 className="h-4 w-4" />
-          Share
-        </Button>
-        <span className="mx-1 h-6 w-px bg-[var(--color-border)]" />
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => void voteConcern.toggle()} loading={voteConcern.pending} disabled={!profileId} aria-label="Vote for issue">
           <ThumbsUp className="h-4 w-4" />
         </Button>
@@ -84,9 +73,6 @@ export const IssueDetailToolbar = ({
             <Maximize2 className="h-4 w-4" />
           </Button>
         ) : null}
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="More issue actions">
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
         {onClose ? (
           <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Close issue detail" onClick={onClose}>
             <X className="h-4 w-4" />

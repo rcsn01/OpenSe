@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -106,6 +106,36 @@ describe('ProjectTimeline', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('keeps Add task as the only action on an empty timeline', () => {
+    const onCreateIssue = vi.fn()
+    render(
+      <MemoryRouter>
+        <ProjectTimeline
+          projectId="project"
+          issues={[]}
+          teams={[]}
+          assignees={[]}
+          modules={[]}
+          moduleIssueLinks={[]}
+          blockers={[]}
+          onCreateIssue={onCreateIssue}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('No tasks on this timeline')).toBeInTheDocument()
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    const addTaskButton = screen.getByRole('button', { name: 'Add task' })
+    for (const name of ['Add task options', 'Filter', 'Sort', 'Group', 'Options', 'Search tasks']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+
+    fireEvent.click(addTaskButton)
+
+    expect(onCreateIssue).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('No tasks on this timeline')).toBeInTheDocument()
   })
 
   it('renders week headers, label positions, issue links, and visible blocker connectors', () => {

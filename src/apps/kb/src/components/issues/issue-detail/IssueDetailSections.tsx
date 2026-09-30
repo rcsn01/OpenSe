@@ -166,9 +166,6 @@ export const IssueDetailSections = ({
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold">Projects</h2>
               <Badge variant="neutral">1</Badge>
-              <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Add project metadata">
-                <Plus className="h-4 w-4" />
-              </Button>
             </div>
             <div className="divide-y divide-[var(--color-border)] border-y border-[var(--color-border)] text-sm">
               <div className="flex min-h-10 items-center gap-2">
@@ -204,16 +201,6 @@ export const IssueDetailSections = ({
         </form>
 
         <div className={cn('mx-auto w-full space-y-8 px-6 pb-6', mode === 'pane' ? 'max-w-none' : 'max-w-[82rem]')}>
-          <section className="space-y-3">
-            <div className="flex items-center gap-3">
-              <h2 className="text-base font-semibold">Subtasks</h2>
-              <button type="button" className="text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]" aria-label="Add subtask">
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="border-y border-[var(--color-border)] py-3 text-sm text-[var(--color-muted-foreground)]">Type to add a subtask...</div>
-          </section>
-
           <section className="space-y-3">
             <div className="flex items-center gap-3">
               <h2 className="text-base font-semibold">Attachments</h2>
