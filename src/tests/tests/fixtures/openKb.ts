@@ -318,14 +318,7 @@ const rowsForTable = (
     case 'issues':
       return store.issues.map((row) => buildIssueRelations(row, projects, states));
     case 'feature_flags':
-      return [{
-        organisation_id: ORG_ID,
-        github_sync_enabled: false,
-        slack_sync_enabled: false,
-        api_tokens_enabled: true,
-        updated_at: now,
-        updated_by: USER_ID,
-      }];
+      return store.feature_flags ?? [];
     case 'app_permissions':
       return permissionCodes.map((code, index) => ({
         code,
@@ -402,6 +395,14 @@ export const installOpenKbMockSupabase = async (page: Page) => {
     project_deploy_boards: [],
     workflow_rules: [clone(seededWorkflowRule)],
     workflow_rule_actions: [clone(seededWorkflowAction)],
+    feature_flags: [{
+      organisation_id: ORG_ID,
+      github_sync_enabled: false,
+      slack_sync_enabled: false,
+      api_tokens_enabled: true,
+      updated_at: now,
+      updated_by: USER_ID,
+    }],
     api_tokens: [],
     webhooks: [],
     webhook_logs: [],
