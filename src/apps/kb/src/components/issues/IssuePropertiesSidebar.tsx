@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react'
 import { useAuth } from '@repo/shared/auth/context'
 import { Badge, Button, Input, Select } from '@repo/ui'
-import { AtSign, Bell, Download, Paperclip, Plus, ThumbsUp, Trash2, X } from 'lucide-react'
+import { AtSign, Bell, Plus, ThumbsUp, X } from 'lucide-react'
 import type { Issue } from '../../types'
 import { useEstimatePoints } from '../../hooks/queries/usePlanning'
 import { useTeams } from '../../hooks/queries/useTeams'
 import { useIssueDraft } from './issue-detail/draft'
-import { formatFileSize } from '../../lib/fileFormatting'
 import { formatLongDate } from '../../lib/dateFormatting'
 import { formatProfileName } from '../../lib/profileFormatting'
 import { useCycleLinksConcern } from './issue-detail/concerns/cycleLinksConcern'
@@ -16,7 +15,6 @@ import { useMentionsConcern } from './issue-detail/concerns/mentionsConcern'
 import { useLabelsConcern } from './issue-detail/concerns/labelsConcern'
 import { useSubscriptionConcern } from './issue-detail/concerns/subscriptionConcern'
 import { useVotesConcern } from './issue-detail/concerns/votesConcern'
-import { useAttachmentsConcern } from './issue-detail/concerns/attachmentsConcern'
 
 type IssuePropertiesSidebarProps = {
   issue: Issue
@@ -28,7 +26,6 @@ export const IssuePropertiesSidebar = ({ issue, organisationId }: IssuePropertie
   const profileId = user?.id ?? null
   const subscription = useSubscriptionConcern(issue, organisationId, profileId)
   const voteConcern = useVotesConcern(issue, organisationId, profileId)
-  const attachmentConcern = useAttachmentsConcern(issue, organisationId)
   const draft = useIssueDraft()
   const { data: estimatePoints = [] } = useEstimatePoints(organisationId, issue.project_id)
   const { data: teams = [] } = useTeams(organisationId)
@@ -95,66 +92,6 @@ export const IssuePropertiesSidebar = ({ issue, organisationId }: IssuePropertie
             </span>
           ))}
         </div>
-      </div>
-      <div className="space-y-3 border-t border-[var(--color-border)] pt-4">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs font-medium uppercase text-[var(--color-muted-foreground)]">Attachments</p>
-          <Badge variant="neutral">{attachmentConcern.attachments.length}</Badge>
-        </div>
-        <form onSubmit={(event) => { event.preventDefault(); void attachmentConcern.uploadSelected() }} className="space-y-2">
-          <Input
-            key={attachmentConcern.fileInputKey}
-            type="file"
-            aria-label="Issue attachment"
-            className="border border-[var(--color-border)] bg-[var(--color-background)] text-xs"
-            onChange={attachmentConcern.handleFileChange}
-          />
-          <Button type="submit" variant="outline" className="w-full" disabled={!attachmentConcern.selectedFile} loading={attachmentConcern.uploadPending}>
-            <Paperclip className="h-4 w-4" />
-            Upload
-          </Button>
-        </form>
-        {attachmentConcern.attachmentsLoading ? (
-          <p className="text-xs text-[var(--color-muted-foreground)]">Loading attachments...</p>
-        ) : attachmentConcern.attachments.length === 0 ? (
-          <p className="text-xs text-[var(--color-muted-foreground)]">None</p>
-        ) : (
-          <div className="divide-y divide-[var(--color-border)] rounded-[var(--radius-md)] border border-[var(--color-border)]">
-            {attachmentConcern.attachments.map((attachment) => (
-              <div key={attachment.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-2">
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-medium">{attachment.name ?? attachment.metadata.file_name}</div>
-                  <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
-                    {formatFileSize(attachment.metadata.size)}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  {attachment.signed_url ? (
-                    <a
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-md)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)] hover:text-[var(--color-foreground)]"
-                      href={attachment.signed_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label="Download attachment"
-                    >
-                      <Download className="h-4 w-4" />
-                    </a>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Remove attachment"
-                    onClick={() => void attachmentConcern.remove(attachment.id, attachment.metadata.storage_path)}
-                    disabled={attachmentConcern.removePending}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
       <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
         <p className="text-xs font-medium uppercase text-[var(--color-muted-foreground)]">Estimate</p>

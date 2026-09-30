@@ -85,6 +85,9 @@ test.describe('Open-KB Interactions', () => {
     await openKbPage.goto(`/projects/${PROJECT_ID}/issues/11110000-0000-4000-8000-00000000e2e2`, { waitUntil: 'domcontentloaded' });
 
     await openKbPage.getByText('Advanced properties and links').click();
+    await expect(openKbPage.getByText('Attachments', { exact: true })).toHaveCount(1);
+    await expect(openKbPage.getByLabel('Issue attachment')).toHaveCount(0);
+    await expect(openKbPage.locator('input[type="file"]')).toHaveCount(1);
     await expect(openKbPage.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
     await expect(openKbPage.getByRole('button', { name: 'More issue actions' })).toHaveCount(0);
     await expect(openKbPage.getByRole('button', { name: 'Add project metadata' })).toHaveCount(0);
