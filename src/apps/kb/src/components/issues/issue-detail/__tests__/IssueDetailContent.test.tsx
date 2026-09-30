@@ -164,6 +164,17 @@ const getSidebarAttachmentBlock = () => {
 }
 
 describe('IssueDetailContent', () => {
+  it('renders the advanced properties sidebar controls', () => {
+    renderIssueDetail()
+
+    openAdvancedProperties()
+
+    expect(screen.getByText('Team')).toBeVisible()
+    expect(screen.getByText('Estimate')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeVisible()
+    expect(screen.getByLabelText('Issue attachment')).toBeVisible()
+  })
+
   it('renders a populated Attachment in both presentations', () => {
     const fileName = 'shared-attachment.txt'
     attachmentsQueryMock.mockReturnValue({

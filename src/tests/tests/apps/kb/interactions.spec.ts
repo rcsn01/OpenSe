@@ -56,6 +56,11 @@ test.describe('Open-KB Interactions', () => {
   test('updates a task and adds a rich text comment', async ({ openKbPage }) => {
     await openKbPage.goto(`/projects/${PROJECT_ID}/issues/11110000-0000-4000-8000-00000000e2e2`, { waitUntil: 'domcontentloaded' });
 
+    await openKbPage.getByText('Advanced properties and links').click();
+    await expect(openKbPage.getByText('Team', { exact: true })).toBeVisible();
+    await expect(openKbPage.getByText('Estimate', { exact: true })).toBeVisible();
+    await expect(openKbPage.getByRole('button', { name: 'Watch' })).toBeVisible();
+
     await openKbPage.getByLabel('Title', { exact: true }).fill('Updated issue title from Playwright');
     await openKbPage.getByLabel('Priority').selectOption('urgent');
     const saveResponse = openKbPage.waitForResponse((response) =>
